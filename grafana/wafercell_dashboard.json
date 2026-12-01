@@ -1,0 +1,1053 @@
+{
+  "uid": "wafercell-cell",
+  "title": "Wafer cell - bench 3",
+  "tags": [
+    "wafercell",
+    "iiot"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 41,
+  "refresh": "10s",
+  "time": {
+    "from": "2026-12-01T21:00:00.000Z",
+    "to": "2026-12-01T23:00:00.000Z"
+  },
+  "description": "Wafer-handling cell, bench 3: events from the read-only edge node, stored in Neon PostgreSQL.",
+  "templating": {
+    "list": [
+      {
+        "name": "edge",
+        "label": "Edge",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "wafercell-neon"
+        },
+        "refresh": 1,
+        "query": "SELECT DISTINCT edge_id FROM cell.events ORDER BY 1",
+        "definition": "SELECT DISTINCT edge_id FROM cell.events ORDER BY 1",
+        "current": {
+          "text": "edge01",
+          "value": "edge01"
+        },
+        "includeAll": false,
+        "multi": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Availability",
+      "description": "Time not in a fault / time the PLC was answering (SEMI E10-style states from the edge events)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT availability FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Cycles OK",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT cycles_ok FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Cycles faulted",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT cycles_faulted FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Mean OK cycle",
+      "description": "Mean duration of complete cycles (one START)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT mean_cycle_s FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Wafers passed / rejected",
+      "description": "Camera verdicts: pass -> blue rack, reject -> black rack",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT wafers_passed || ' / ' || wafers_rejected FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "string",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "MTTR",
+      "description": "Mean time from a fault to its reset",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT mttr_s FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "noValue": "-",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 7,
+      "type": "state-timeline",
+      "title": "Machine state (SEMI E10)",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT start_ts AS time, e10 AS state FROM cell.e10_intervals WHERE edge_id = '$edge' AND end_ts >= $__timeFrom() AND start_ts <= $__timeTo() ORDER BY start_ts"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "PRODUCTIVE": {
+                  "color": "green",
+                  "index": 0
+                },
+                "STANDBY": {
+                  "color": "blue",
+                  "index": 1
+                },
+                "UNSCHEDULED_DOWN": {
+                  "color": "red",
+                  "index": 2
+                },
+                "UNKNOWN": {
+                  "color": "gray",
+                  "index": 3
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "state-timeline",
+      "title": "Cell step (from the PLC step register)",
+      "description": "Each step change the edge saw; steps shorter than the 100 ms poll are inferred, not drawn",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT ts_edge AS time, CASE step WHEN 0 THEN '0 idle' WHEN 90 THEN '90 homing' WHEN 1 THEN '1 M1 loading' WHEN 2 THEN '2 wafer check' WHEN 3 THEN '3 to laser' WHEN 4 THEN '4 laser' WHEN 5 THEN '5 laser done' WHEN 6 THEN '6 to pick point' WHEN 7 THEN '7 vision' WHEN 8 THEN '8 Pro 600 -> blue' WHEN 9 THEN '9 Pro 600 -> black' WHEN 10 THEN '10 Pro 600 done' WHEN 11 THEN '11 return' WHEN 12 THEN '12 check home' ELSE 'step ' || step END AS step FROM cell.events WHERE edge_id = '$edge' AND kind IN ('state', 'edge_start') AND $__timeFilter(ts_edge) ORDER BY ts_edge"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0 idle": {
+                  "color": "transparent",
+                  "index": 0
+                },
+                "90 homing": {
+                  "color": "purple",
+                  "index": 1
+                },
+                "1 M1 loading": {
+                  "color": "yellow",
+                  "index": 2
+                },
+                "2 wafer check": {
+                  "color": "orange",
+                  "index": 3
+                },
+                "3 to laser": {
+                  "color": "super-light-blue",
+                  "index": 4
+                },
+                "4 laser": {
+                  "color": "super-light-blue",
+                  "index": 5
+                },
+                "5 laser done": {
+                  "color": "super-light-blue",
+                  "index": 6
+                },
+                "6 to pick point": {
+                  "color": "light-blue",
+                  "index": 7
+                },
+                "7 vision": {
+                  "color": "dark-purple",
+                  "index": 8
+                },
+                "8 Pro 600 -> blue": {
+                  "color": "blue",
+                  "index": 9
+                },
+                "9 Pro 600 -> black": {
+                  "color": "dark-blue",
+                  "index": 10
+                },
+                "10 Pro 600 done": {
+                  "color": "blue",
+                  "index": 11
+                },
+                "11 return": {
+                  "color": "light-green",
+                  "index": 12
+                },
+                "12 check home": {
+                  "color": "green",
+                  "index": 13
+                }
+              }
+            }
+          ],
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Cycle duration",
+      "description": "One bar per START, start to back at idle",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT right(cycle_id, 5) AS cycle, CASE WHEN result = 'ok' THEN duration_s END AS \"ok (s)\", CASE WHEN result = 'fault' THEN duration_s END AS \"fault (s)\" FROM cell.cycles WHERE edge_id = '$edge' AND $__timeFilter(start_ts) AND result <> 'incomplete' ORDER BY start_ts"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ok (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "fault (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "stacking": "normal",
+        "orientation": "vertical",
+        "showValue": "auto",
+        "barWidth": 0.7,
+        "xTickLabelRotation": -45,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "barchart",
+      "title": "Faults by code",
+      "description": "Fault codes of the PLC program (the cell team's)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT code || ' ' || text AS fault, count(*) AS faults FROM cell.faults WHERE edge_id = '$edge' AND $__timeFilter(start_ts) GROUP BY code, text ORDER BY code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "faults"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "stacking": "none",
+        "orientation": "horizontal",
+        "showValue": "auto",
+        "barWidth": 0.7,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Cycles",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT start_ts AS start, cycle_id, result, duration_s AS \"duration (s)\", wafers, passed, rejected FROM cell.cycles WHERE edge_id = '$edge' AND $__timeFilter(start_ts) ORDER BY start_ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fault": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "incomplete": {
+                        "color": "gray",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass (blue)": {
+                        "color": "blue",
+                        "index": 0
+                      },
+                      "reject (green)": {
+                        "color": "green",
+                        "index": 1
+                      },
+                      "NO TAPE": {
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Faults",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT start_ts AS time, cycle_id, code, text, at_step_name AS \"at step\", down_s AS \"down (s)\" FROM cell.faults WHERE edge_id = '$edge' AND $__timeFilter(start_ts) ORDER BY start_ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Wafers",
+      "description": "",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT start_ts AS loaded, cycle_id, disk, yellow_level AS \"yellow level\", verdict FROM cell.wafers WHERE edge_id = '$edge' AND $__timeFilter(start_ts) ORDER BY start_ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "fault": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "incomplete": {
+                        "color": "gray",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "pass (blue)": {
+                        "color": "blue",
+                        "index": 0
+                      },
+                      "reject (green)": {
+                        "color": "green",
+                        "index": 1
+                      },
+                      "NO TAPE": {
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Pipeline health (edge -> cloud)",
+      "description": "Every event has a per-edge sequence number: a gap would show here as missing seq",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 30,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT events, min_seq, max_seq, missing_seqs AS \"missing seq\", last_ingested, latency_p50_s AS \"latency p50 (s)\", latency_p95_s AS \"latency p95 (s)\" FROM cell.ingest_status WHERE edge_id = '$edge'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    }
+  ]
+}
