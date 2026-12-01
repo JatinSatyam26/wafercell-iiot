@@ -29,8 +29,11 @@ from pathlib import Path
 from pymodbus.client import ModbusTcpClient
 from pymodbus.exceptions import ModbusException
 
-WATCH_HR = {0: 'p6_cmd', 1: 'p6_status', 10: 'm1_cmd', 11: 'm1_status'}
-WATCH_CO = {0: 'vac_on', 1: 'vac_blow'}
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from wafercell.cellmap import COIL_BY_ADDR, COIL_READ_COUNT, HR_BY_ADDR, HR_READ_COUNT  # noqa: E402
+
+WATCH_HR = HR_BY_ADDR       # every named register in the cell's map
+WATCH_CO = COIL_BY_ADDR     # every named coil
 
 
 class ReadOnlyModbus:
@@ -79,8 +82,8 @@ def poll(args):
                         break
                 t_send = time.time_ns()
                 try:
-                    rh = cli.read_holding_registers(0, 12)
-                    rc = cli.read_coils(0, 2)
+                    rh = cli.read_holding_registers(0, HR_READ_COUNT)
+                    rc = cli.read_coils(0, COIL_READ_COUNT)
                 except (OSError, ModbusException) as e:
                     if samples:                         # server went away after a run: end of capture
                         print(f'server closed the connection ({type(e).__name__}); stopping', flush=True)

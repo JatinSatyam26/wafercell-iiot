@@ -3,3 +3,6 @@
 __pycache__/
 runs/*
 !runs/examples/
+
+# recorded bench logs: kept local until publishing them is approved
+data/recorded/
