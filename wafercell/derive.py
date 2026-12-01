@@ -28,8 +28,9 @@ from datetime import datetime, timezone
 from .cellmap import FAULT, FAULT_TEXT, STEP_NAMES, VISION_NAMES
 
 SCHEMA = 'wafercell.event.v1'
-NEXT_STEPS = {0: (1, 90), 90: (1,), 1: (2,), 2: (3,), 3: (4,), 4: (5,), 5: (6,), 6: (7,), 7: (8, 9),
-              8: (10,), 9: (10,), 10: (11,), 11: (12,), 12: (1, 0)}
+# step order of both programs: bench 3 goes 2 -> 6 and 8/9 -> 11 (no laser, no step 10)
+NEXT_STEPS = {0: (1, 90), 90: (1, 0), 1: (2,), 2: (3, 6), 3: (4,), 4: (5,), 5: (6,), 6: (7,), 7: (8, 9),
+              8: (10, 11), 9: (10, 11), 10: (11,), 11: (12,), 12: (1, 0)}
 STATIONS = {'m1pro': 'm1_status', 'pro600': 'p6_status', 'laser': 'laser_status'}
 
 
@@ -66,11 +67,12 @@ def e10_state(hr, online=True):
 
 
 class Deriver:
-    def __init__(self, edge_id, run_id, ts_source='modbus_poll', poll_ms=None):
+    def __init__(self, edge_id, run_id, ts_source='modbus_poll', poll_ms=None, cycle_no_start=0):
         self.edge_id, self.run_id, self.ts_source, self.poll_ms = edge_id, run_id, ts_source, poll_ms
         self.prev = None                         # (hr, co) of the last good snapshot
         self.online = None
-        self.cycle_no = 0
+        self.cycle_no = cycle_no_start           # an edge restarted with the same run_id continues the numbering
+        self.pending_pick = None                 # yellow level of the last M1 pick not yet loaded in the carrier
         self.cycle_id = None
         self.cycle_t0 = None
         self.cycle_faulted = False
@@ -118,6 +120,7 @@ class Deriver:
                 out.append(self._start_cycle(t_ns, hr, partial=True))
             if hr['fault_code']:
                 self.fault_t0 = t_ns
+                self.cycle_faulted = True        # joined a cycle that was already faulted: it cannot end 'ok'
             return out
         if self.online is False:
             self.online = True
@@ -137,11 +140,15 @@ class Deriver:
             out.append(self._event('fault_cleared', t_ns, hr, co, code=p_hr['fault_code'], down_s=down))
             self.fault_t0 = None
 
+        # the M1 picks the next wafer while the carrier is away, so remember the level until it is loaded
+        if hr['m1_cmd'] in (1, 3) and hr['m1_cmd'] != p_hr['m1_cmd']:
+            self.pending_pick = 1 if hr['m1_cmd'] == 1 else 2
+
         # step change
         a, b = p_hr['step'], hr['step']
         if a != b:
-            if a == 0 and b != 0:
-                out.append(self._start_cycle(t_ns, hr))
+            if b == 1 and not self.cycle_id:            # a cycle starts at the first load step (homing alone
+                out.append(self._start_cycle(t_ns, hr))     # via HOME CONVEYOR, 0 -> 90 -> 0, is not a cycle)
             reset = bool(p_hr['fault_code']) and b == 0      # FAULT RESET sends the PLC to step 0
             out.append(self._event('state', t_ns, hr, co, from_step=a, to_step=b,
                                    from_name=STEP_NAMES.get(a), to_name=STEP_NAMES.get(b),
@@ -149,19 +156,20 @@ class Deriver:
                                    via_fault_reset=reset))
             if b == 1:
                 self.disk += 1
-                level = 1 if hr['m1_cmd'] == 1 else 2 if hr['m1_cmd'] == 3 else None
+                level, self.pending_pick = self.pending_pick, None
                 out.append(self._event('wafer_start', t_ns, hr, co, yellow_level=level))
             if b == 0 and a != 0 and self.cycle_id:
                 dur = round((t_ns - self.cycle_t0) / 1e9, 3) if self.cycle_t0 else None
+                dp, dr = hr['pass_count'] - self.cycle_counts0[0], hr['reject_count'] - self.cycle_counts0[1]
+                reset = dp < 0 or dr < 0                     # the PLC's counters went back (a program download)
                 out.append(self._event('cycle_end', t_ns, hr, co,
                                        result='fault' if self.cycle_faulted else 'ok', duration_s=dur,
-                                       wafers=self.disk,
-                                       passed=hr['pass_count'] - self.cycle_counts0[0],
-                                       rejected=hr['reject_count'] - self.cycle_counts0[1]))
+                                       wafers=self.disk, passed=None if reset else dp,
+                                       rejected=None if reset else dr, counters_reset=reset))
                 self.cycle_id, self.cycle_t0, self.disk = None, None, 0
 
-        # the camera's verdict
-        if hr['vision'] != p_hr['vision'] and hr['vision'] in (1, 2, 3):
+        # the camera's verdict (only inside a cycle: a download or a manual write outside one is not an inspection)
+        if hr['vision'] != p_hr['vision'] and hr['vision'] in (1, 2, 3) and self.cycle_id:
             out.append(self._event('inspection', t_ns, hr, co, result=hr['vision'],
                                    result_name=VISION_NAMES.get(hr['vision'])))
         return out

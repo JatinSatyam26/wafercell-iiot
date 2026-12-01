@@ -181,6 +181,7 @@ WITH iv AS (
            count(*) FILTER (WHERE result = 'fault') AS faulted,
            avg(duration_s) FILTER (WHERE result = 'ok' AND NOT partial) AS mean_s
     FROM cell.cycles WHERE edge_id = p_edge AND start_ts >= p_from AND start_ts < p_to
+      AND (wafers IS NULL OR wafers > 0 OR result = 'fault')   -- a homing-only START is not a production cycle
 ), w AS (
     SELECT count(*) FILTER (WHERE vision_result = 1) AS passed,
            count(*) FILTER (WHERE vision_result = 2) AS rejected,

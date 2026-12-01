@@ -148,6 +148,14 @@ class Outbox:
                                 (seq_from, seq_to)).rowcount
         return n
 
+    def max_cycle_no(self, run_id):
+        """Highest cycle number this run already used, so a restarted edge never reuses a cycle_id."""
+        with self.lock:
+            r = self.db.execute("SELECT MAX(CAST(json_extract(payload, '$.data.cycle_no') AS INTEGER)) FROM outbox "
+                                "WHERE kind = 'cycle_start' AND json_extract(payload, '$.run_id') = ?",
+                                (run_id,)).fetchone()[0]
+        return r or 0
+
     def stats(self):
         with self.lock:
             pending, last, = self.db.execute('SELECT COUNT(*) FILTER (WHERE acked_ns IS NULL), MAX(seq) '
@@ -408,7 +416,7 @@ def main():
     outbox = Outbox(a.outbox, a.edge_id, validator)
     if a.requeue:
         print(f'requeued {outbox.requeue(*a.requeue)} outbox rows for resending', flush=True)
-    deriver = Deriver(a.edge_id, a.run_id, 'modbus_poll', a.poll_ms)
+    deriver = Deriver(a.edge_id, a.run_id, 'modbus_poll', a.poll_ms, cycle_no_start=outbox.max_cycle_no(a.run_id))
     plc = ReadOnlyModbus(a.plc_host, a.plc_port, timeout=1.0)
     topic_events = f'{PREFIX}/plc/events'
     stats = {'polls': 0, 'poll_errors': 0, 'events': 0, 'started': now_iso()}

@@ -18,7 +18,7 @@ from pymodbus.exceptions import ModbusException
 
 from .cellmap import COIL, COIL_READ_COUNT, HR
 
-HR_GROUPS = [(0, 2), (10, 2), (20, 2), (30, 1), (40, 1), (50, 3)]   # (start, count), see docs/cell_modbus_map.md
+HR_GROUPS = [(0, 2), (10, 2), (20, 2), (30, 3), (40, 1), (50, 3), (60, 1)]   # (start, count), see docs/cell_modbus_map.md
 HR_NAME_AT = {addr: name for name, addr in HR.items()}
 
 
