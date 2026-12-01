@@ -71,7 +71,7 @@ def main():
     box(ax, cx + 5.25, y, 3.35, hb, 'Simulator (demo)',
         ['plc_sim.py: bench 3 PLC program', 'bridges in --sim: no robots move', '127.0.0.1:5020 only'])
     box(ax, cx + 8.85, y, 3.9, hb, 'Data generated',
-        ['13 holding registers, 17 coils', 'step, robot cmd/status, sensors,', 'vision verdict, fault code, counts'])
+        ['12 holding registers, 17 coils', 'step, robot cmd/status, sensors,', 'vision verdict, fault code, counts'])
 
     # ---- 2 network
     y = band_y(1) + 0.14
@@ -87,7 +87,7 @@ def main():
     y = band_y(2) + 0.14
     box(ax, cx, y, 12.75, hb, 'Edge gateway: laptop PC, edge_node.py (Python)',
         [], edge=MAROON)
-    feats = [('Aggregation', '~280 values/s -> a few', 'events per wafer'),
+    feats = [('Aggregation', '~290 values/s -> a few', 'events per wafer'),
              ('Local analytics', 'cycles, wafers, verdicts,', 'faults, SEMI E10 state'),
              ('Buffering', 'SQLite outbox, seq per edge,', 'ack only on PUBACK'),
              ('Translation', 'Modbus registers ->', 'JSON over MQTT'),
