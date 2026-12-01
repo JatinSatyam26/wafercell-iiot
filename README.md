@@ -9,14 +9,14 @@ instructor's approval.
 
 ## The cell this project reads (credit)
 
-The target is **bench 2 ("Cell 3")** of the ASU Polytechnic wafer-handling cell: an Allen-Bradley Micro850
-PLC sequences a Dobot M1 Pro SCARA, an Elephant myCobot Pro 600, a conveyor carrier, a laser gantry and an
-inspection camera. The PLC program (forward and return runs, loop mode, fault codes), the Modbus register map
-and the robot, laser and vision bridge scripts are the work of **Alonso Preciado Martinez** and the cell team.
+The target is **bench 3** of the ASU Polytechnic wafer-handling cell, the bench set up for this course: an
+Allen-Bradley Micro850 PLC sequences a Dobot M1 Pro SCARA, an Elephant myCobot Pro 600, a conveyor carrier, a
+laser gantry and an inspection camera, two wafers per START. The PLC program, the Modbus register map and the
+robot, laser and vision bridge scripts are the work of **Alonso Preciado Martinez** and the cell team.
 This repository does not contain or claim them. It adds the supervisory, data and application layers on top,
 and it **never writes to the cell**: no new actuation path, read-only by configuration.
 
-What this project reads from the PLC: [`docs/bench2_modbus_map.md`](docs/bench2_modbus_map.md).
+What this project reads from the PLC: [`docs/cell_modbus_map.md`](docs/cell_modbus_map.md).
 
 ## Status
 
@@ -24,7 +24,7 @@ What this project reads from the PLC: [`docs/bench2_modbus_map.md`](docs/bench2_
 |---|---|
 | `sim/fake_plc.py` v2: protocol-accurate stand-in PLC + ground-truth log (bench-1 handshake) | done, tested 2026-10-05 |
 | `tools/capture_check.py`: read-only poller + scorer against the ground truth | done, tested 2026-10-05 |
-| Stand-in PLC updated to bench 2's map (step mirror, fault codes 1–8, forward/return runs) + replay of recorded cell logs | in progress |
+| Stand-in PLC updated to the cell's full register map (step mirror, fault codes, sensors, counters) + replay of recorded cell logs | in progress |
 | Edge node: Modbus -> events -> store-and-forward outbox -> MQTT v5/TLS | in progress |
 | Cloud: managed MQTT broker, ingestor, PostgreSQL schema and KPI views | planned |
 | Application: dashboard, operator HMI, read-only MCP server | planned |
