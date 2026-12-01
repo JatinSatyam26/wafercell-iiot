@@ -24,7 +24,7 @@ What this project reads from the PLC: [`docs/cell_modbus_map.md`](docs/cell_modb
 |---|---|
 | `sim/fake_plc.py` v3: stand-in PLC with the cell's full register map, sequencer and replay modes, ground-truth log | done, tested 2026-11-30 |
 | `tools/capture_check.py`: read-only poller + scorer against the ground truth | done, reads the full map |
-| Edge node: Modbus -> events -> store-and-forward outbox -> MQTT v5/TLS | next |
+| `edge/edge_node.py`: read-only Modbus -> events -> SQLite outbox -> MQTT (QoS 1, TLS) | done, tested offline 2026-11-30; EMQX (MQTT 5/TLS) test pending the account |
 | Cloud: managed MQTT broker, ingestor, PostgreSQL schema and KPI views | planned |
 | Application: dashboard, operator HMI, read-only MCP server | planned |
 
@@ -66,7 +66,46 @@ it became visible to Modbus readers, plus cycle, wafer, fault and operator recor
 Modbus write** (`write_attempt`; `--allow-writes` to accept), count the Modbus requests served per function code,
 and bind to `127.0.0.1:5020` so they can never appear on the cell LAN.
 
+## The edge node (`edge/edge_node.py`)
+
+```
+PLC (read-only FC01/FC03, every 100 ms) -> derive events -> SQLite outbox (seq) -> MQTT QoS 1 -> broker
+```
+
+- **Poll**: one FC03 read (holding registers 0-52) and one FC01 read (coils 0-16) per period, through
+  [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), which has no write method.
+- **Derive** ([`wafercell/derive.py`](wafercell/derive.py)): about 280 values a second become a few events per
+  wafer: `state` (step change), `cycle_start` / `cycle_end` (one START, two wafers), `wafer_start`, `inspection`
+  (the camera's verdict), `fault` / `fault_cleared`, `source_lost` / `source_restored`, each with a SEMI E10-style
+  state (PRODUCTIVE, STANDBY, UNSCHEDULED_DOWN, UNKNOWN) and the full register/coil snapshot it came from. Steps
+  shorter than the poll (the one-scan acknowledge steps) are listed as `inferred_skipped` from the program's step
+  order, labelled as inferred.
+- **Outbox**: every event is validated against [`schemas/wafercell.event.v1.json`](schemas/wafercell.event.v1.json),
+  numbered and written to SQLite **before** it is sent; a row is marked sent only when the broker's PUBACK arrives.
+  `(edge_id, seq)` never repeats, so the cloud can store idempotently.
+- **Publish**: ISA-95 topic tree `asu/poly/rsil/wafercell/...`: `plc/events` (QoS 1), `plc/state` (retained
+  snapshot), `edge01/status` (retained heartbeat, Last Will). At most 8 messages a second and a hard hourly kill
+  switch, so a bug cannot exhaust the free broker quota; throttled events wait in the outbox.
+
+Try the whole chain offline (four terminals; `tools/local_broker.py` is a local MQTT 3.1.1 test broker, the project's
+real broker is EMQX Cloud over MQTT 5 and TLS):
+
+```powershell
+$py = "$env:USERPROFILE\venvs\wafercell\Scripts\python.exe"
+& $py tools\local_broker.py
+& $py sim\fake_plc.py --time-scale 0.1 --quiet
+& $py tools\mqtt_watch.py --broker local
+& $py edge\edge_node.py --broker local
+```
+
 ## Results so far
+
+**Edge to broker, offline test (2026-11-30).** Stand-in PLC at `--time-scale 0.05`, edge polling every 100 ms,
+local broker stopped for 20 s mid-run: the edge kept polling and held 32 events in the outbox, resent them when the
+broker returned, and the subscriber received all 105 events once each, in order, with no gaps (`mqtt_watch.py`
+delivery check). A PLC outage of 5 s produced `source_lost` / `source_restored` events with the cell's state
+UNKNOWN in between.
+
 
 **Stand-in, 5 cycles at `--time-scale 0.05` with faults 3, 4 and 1 injected, polled every 50 ms**
 (`runs/examples/test-v3-sim`): 263 of 279 register/coil transitions captured (94.3%); the misses are the

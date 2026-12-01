@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/JatinSatyam26/wafercell-iiot/schemas/wafercell.event.v1.json",
+  "title": "wafercell.event.v1",
+  "description": "One event published by the edge node on asu/poly/rsil/wafercell/plc/events. (edge_id, seq) is unique and makes storage idempotent.",
+  "type": "object",
+  "required": ["schema", "edge_id", "seq", "run_id", "kind", "ts_edge", "ts_source", "step", "step_name", "e10", "regs", "coils", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "wafercell.event.v1"},
+    "edge_id": {"type": "string", "pattern": "^[a-z0-9_-]{1,32}$"},
+    "seq": {"type": "integer", "minimum": 1},
+    "run_id": {"type": "string", "maxLength": 64},
+    "kind": {"enum": ["edge_start", "state", "cycle_start", "cycle_end", "wafer_start", "inspection", "fault", "fault_cleared", "source_lost", "source_restored"]},
+    "ts_edge": {"type": "string", "description": "UTC time the edge read the value (ISO 8601, ms)"},
+    "ts_source": {"enum": ["modbus_poll", "ignition_tag"]},
+    "cycle_id": {"type": ["string", "null"], "maxLength": 96},
+    "disk": {"type": ["integer", "null"], "minimum": 0},
+    "step": {"type": ["integer", "null"]},
+    "step_name": {"type": ["string", "null"]},
+    "e10": {"enum": ["PRODUCTIVE", "STANDBY", "UNSCHEDULED_DOWN", "UNKNOWN"]},
+    "regs": {"type": "object", "additionalProperties": {"type": "integer"}},
+    "coils": {"type": "object", "additionalProperties": {"enum": [0, 1]}},
+    "data": {"type": "object"},
+    "poll_ms": {"type": ["number", "null"]}
+  }
+}
