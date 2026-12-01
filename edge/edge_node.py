@@ -10,7 +10,7 @@ MQTT over TLS to the cloud broker.
     # stand-in PLC + EMQX Cloud (MQTT 5 over TLS, edge01's credentials from .env)
     python edge/edge_node.py --broker emqx
     # the real cell, bench 3, read-only
-    python edge/edge_node.py --plc-host 192.168.10.30 --plc-port 502 --broker emqx
+    python edge/edge_node.py --plc-host 192.168.10.10 --plc-port 502 --broker emqx
 
 What it does, in the order data flows:
   1. POLL      one FC03 read (holding 0-52) and one FC01 read (coils 0-16) every
@@ -351,7 +351,7 @@ def parse():
     ap.add_argument('--edge-id', default='edge01')
     ap.add_argument('--run-id', default=None, help='default: UTC start time')
     ap.add_argument('--env', default=str(ROOT / '.env'), help='credentials file (never committed)')
-    ap.add_argument('--plc-host', default='127.0.0.1', help='127.0.0.1 = stand-in PLC; 192.168.10.30 = bench 3')
+    ap.add_argument('--plc-host', default='127.0.0.1', help='127.0.0.1 = stand-in PLC; 192.168.10.10 = bench 3')
     ap.add_argument('--plc-port', type=int, default=5020, help='5020 = stand-in PLC; 502 = the real PLC')
     ap.add_argument('--poll-ms', type=float, default=100.0)
     ap.add_argument('--outbox', default=None, help='default runs/edge/<edge-id>/outbox.sqlite (keep it: seq never repeats)')
@@ -368,6 +368,7 @@ def parse():
     ap.add_argument('--heartbeat', type=float, default=10.0, help='s between retained status messages')
     ap.add_argument('--requeue', nargs=2, type=int, metavar=('FROM', 'TO'),
                     help='mark outbox rows FROM..TO unsent again (resend them), then run')
+    ap.add_argument('--raw-log', help='also append every poll in which a value changed to this JSONL file')
     ap.add_argument('--duration', type=float, default=0, help='s to run, then stop cleanly (0 = until Ctrl+C)')
     ap.add_argument('--quiet', action='store_true', help='no per-event console lines')
     a = ap.parse_args()
@@ -432,6 +433,10 @@ def main():
     print(f'{VERSION}: {a.edge_id} run {a.run_id}; PLC {a.plc_host}:{a.plc_port} every {a.poll_ms:.0f} ms '
           f'(read-only: FC01/FC03); outbox {a.outbox} {outbox.stats()}; broker '
           f'{a.broker if a.broker == "none" else f"{a.broker_host}:{a.broker_port}"}', flush=True)
+    raw, raw_prev = None, [None]
+    if a.raw_log:
+        Path(a.raw_log).parent.mkdir(parents=True, exist_ok=True)
+        raw = open(a.raw_log, 'a', encoding='utf-8', buffering=1)
     connected = False
     period = a.poll_ms / 1000.0
     next_t = time.monotonic()
@@ -445,11 +450,21 @@ def main():
         events = []
         if connected:
             try:
+                t_send = time.time_ns()
                 hr, co = plc.snapshot()
                 t = time.time_ns()
                 stats['polls'] += 1
+                if not plc_online['v'] and plc.missing:
+                    print(f'[plc] not mapped on this PLC (left out): {", ".join(plc.missing)}', flush=True)
                 plc_online['v'] = True
                 events = deriver.update(t, hr, co)
+                for ev in events:
+                    if ev['kind'] in ('edge_start', 'source_restored'):
+                        ev['data']['unmapped_registers'] = list(plc.missing)
+                if raw and (hr, co) != raw_prev[0]:
+                    raw.write(json.dumps({'t_send': t_send, 't_recv': t, 'hr': hr, 'co': co},
+                                         separators=(',', ':')) + '\n')
+                    raw_prev[0] = (hr, co)
             except READ_ERRORS as e:
                 stats['poll_errors'] += 1
                 plc_online['v'] = False
@@ -495,6 +510,8 @@ def main():
     if pub:
         pub.shutdown()
     plc.close()
+    if raw:
+        raw.close()
     print(f'outbox at exit: {outbox.stats()}', flush=True)
     outbox.close()
 

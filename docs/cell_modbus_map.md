@@ -4,17 +4,24 @@ The cell's Micro850 program, its Modbus register map and the robot, laser and vi
 **Alonso Preciado Martinez** and the cell team. This page only writes down what the read-only edge decodes; the PLC
 program and the bridges are not in this repository.
 
-**Target bench:** bench 3, the bench set up for this course. It runs the original bench's PLC program and bridge
-protocol (a forward run of two wafers per START) with its own addresses:
+**Target bench:** bench 3, the bench set up for this course (MFG 598, Prof. Farhad Ameri). It runs the original
+bench's PLC program and bridge protocol (a forward run of two wafers per START) **without the laser gantry**.
+Addresses as found on its switch (2026-11-30):
 
 | Device | Address |
 |---|---|
-| Micro850 PLC (Modbus TCP server, port 502) | 192.168.10.30 |
-| Dobot M1 Pro | 192.168.10.31 |
-| myCobot Pro 600 | 192.168.10.32 |
+| Micro850 PLC (Modbus TCP server, port 502) | 192.168.10.10 |
+| myCobot Pro 600 | 192.168.10.20 |
+| Dobot M1 Pro | 192.168.10.40 |
+| edge laptop (wired, static, no gateway) | 192.168.10.100 |
 
 The robots' taught points are fixed on this bench and are never touched; they are not on Modbus anyway.
 The edge uses **only** function codes 01 (Read Coils) and 03 (Read Holding Registers).
+
+**What bench 3's PLC maps** (checked 2026-11-30 with single read-only requests): holding registers 0-1, 10-11, 30,
+40 and 50-52, and coils 1-17. Registers 20/21 (the laser handshake) are **not mapped**: there is no laser gantry, and
+a read there returns Modbus exception 2 (illegal data address). Reads that span an unmapped address fail too, so the
+edge reads the map in groups (`wafercell/modbus_ro.py`) and leaves the laser out on this bench.
 
 ## Holding registers (protocol address = 4xxxxx - 400001)
 
@@ -24,8 +31,8 @@ The edge uses **only** function codes 01 (Read Coils) and 03 (Read Holding Regis
 | 1 | 400002 | Status_Word | Pro 600 status: 0 idle, 1 busy, 2 done, 99 fault |
 | 10 | 400011 | Cmd_Word_2 | M1 Pro job: 1 pick yellow level 1, 3 pick yellow level 2 (pick AND place in the carrier), 2 home |
 | 11 | 400012 | Status_Word_2 | M1 Pro status, same codes |
-| 20 | 400021 | Cmd_Word_3 | laser job: 1 trace the marking pattern (the beam is disconnected), 2 home |
-| 21 | 400022 | Status_Word_3 | laser status, same codes |
+| 20 | 400021 | Cmd_Word_3 | laser job: 1 trace the marking pattern, 2 home (benches with a laser gantry; **not mapped on bench 3**) |
+| 21 | 400022 | Status_Word_3 | laser status, same codes (**not mapped on bench 3**) |
 | 30 | 400031 | Step_Mirror | sequencer step (table below) |
 | 40 | 400041 | Vision_Result | 0 cleared, 1 pass (blue tape), 2 reject (green tape), 3 no tape |
 | 50 | 400051 | Fault_Code | table below |

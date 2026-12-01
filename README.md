@@ -10,9 +10,10 @@ instructor's approval.
 ## The cell this project reads (credit)
 
 The target is **bench 3** of the ASU Polytechnic wafer-handling cell, the bench set up for this course: an
-Allen-Bradley Micro850 PLC sequences a Dobot M1 Pro SCARA, an Elephant myCobot Pro 600, a conveyor carrier, a
-laser gantry and an inspection camera, two wafers per START. The PLC program, the Modbus register map and the
-robot, laser and vision bridge scripts are the work of **Alonso Preciado Martinez** and the cell team.
+Allen-Bradley Micro850 PLC (192.168.10.10) sequences a Dobot M1 Pro SCARA, an Elephant myCobot Pro 600, a
+conveyor carrier and an inspection camera, two wafers per START; unlike the original bench it has no laser gantry.
+The PLC program, the Modbus register map and the robot and vision bridge scripts are the work of
+**Alonso Preciado Martinez** and the cell team.
 This repository does not contain or claim them. It adds the supervisory, data and application layers on top,
 and it **never writes to the cell**: no new actuation path, read-only by configuration.
 

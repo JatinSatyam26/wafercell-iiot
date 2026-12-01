@@ -128,7 +128,7 @@ class Deriver:
         # fault raised / cleared
         if hr['fault_code'] and not p_hr['fault_code']:
             self.fault_t0, self.cycle_faulted = t_ns, True
-            stations = [s for s, reg in STATIONS.items() if hr[reg] == FAULT]
+            stations = [s for s, reg in STATIONS.items() if hr.get(reg) == FAULT]
             out.append(self._event('fault', t_ns, hr, co, code=hr['fault_code'],
                                    text=FAULT_TEXT.get(hr['fault_code'], 'unknown fault'),
                                    station=stations[0] if stations else None, at_step=hr['step']))
