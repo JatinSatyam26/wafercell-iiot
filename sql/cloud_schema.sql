@@ -1,0 +1,204 @@
+-- Copyright (c) 2026 Jatin Satyam
+-- SPDX-License-Identifier: Apache-2.0
+--
+-- Cloud database for the wafer cell (Neon PostgreSQL; the same file runs on a local PostgreSQL for tests).
+-- Safe to re-run: tables are created only if missing, views and functions are replaced.
+--
+-- One table holds the truth: cell.events, one row per edge event, unique on (edge_id, seq), so a
+-- message delivered twice (MQTT QoS 1 is at-least-once) is stored once. Everything else is a view.
+--
+--   cell.cycles          one row per START (two wafers): start, end, duration, result, pass/reject
+--   cell.wafers          one row per wafer: yellow level, the camera's verdict
+--   cell.faults          one row per fault: code, text, station, step, time to clear
+--   cell.e10_intervals   SEMI E10-style state intervals (PRODUCTIVE / STANDBY / UNSCHEDULED_DOWN / UNKNOWN)
+--   cell.ingest_status   delivery check per edge: events, seq range, missing seqs, edge->cloud latency
+--   cell.latest_state    the newest event per edge
+--   cell.kpi(from, to)   availability, utilization, MTBF, MTTR, cycle time, throughput, pass ratio
+
+CREATE SCHEMA IF NOT EXISTS cell;
+
+CREATE TABLE IF NOT EXISTS cell.events (
+    id          bigserial PRIMARY KEY,
+    edge_id     text        NOT NULL,
+    seq         bigint      NOT NULL,
+    run_id      text        NOT NULL,
+    kind        text        NOT NULL,
+    ts_edge     timestamptz NOT NULL,                          -- when the edge read the PLC
+    ts_ingested timestamptz NOT NULL DEFAULT clock_timestamp(), -- when the row was written here
+    ts_source   text        NOT NULL,
+    cycle_id    text,
+    disk        integer,
+    step        integer,
+    step_name   text,
+    e10         text        NOT NULL,
+    data        jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    regs        jsonb       NOT NULL DEFAULT '{}'::jsonb,       -- the full register snapshot behind the event
+    coils       jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    poll_ms     real,
+    CONSTRAINT events_edge_seq UNIQUE (edge_id, seq)
+);
+CREATE INDEX IF NOT EXISTS events_ts       ON cell.events (ts_edge);
+CREATE INDEX IF NOT EXISTS events_kind_ts  ON cell.events (kind, ts_edge);
+CREATE INDEX IF NOT EXISTS events_cycle    ON cell.events (cycle_id);
+
+-- latest retained status message of each edge (heartbeat, Last Will)
+CREATE TABLE IF NOT EXISTS cell.edge_status (
+    edge_id     text PRIMARY KEY,
+    online      boolean,
+    ts_edge     timestamptz,
+    payload     jsonb NOT NULL,
+    ts_received timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- messages the ingestor could not accept (bad JSON or schema), kept for inspection, never silently dropped
+CREATE TABLE IF NOT EXISTS cell.ingest_rejects (
+    id          bigserial PRIMARY KEY,
+    ts_received timestamptz NOT NULL DEFAULT clock_timestamp(),
+    topic       text,
+    reason      text,
+    payload     text
+);
+
+CREATE OR REPLACE VIEW cell.cycles AS
+SELECT s.edge_id, s.run_id, s.cycle_id,
+       (s.data->>'cycle_no')::int                         AS cycle_no,
+       COALESCE((s.data->>'partial')::boolean, false)      AS partial,      -- edge started mid-cycle
+       s.ts_edge                                           AS start_ts,
+       e.ts_edge                                           AS end_ts,
+       (e.data->>'duration_s')::numeric                    AS duration_s,
+       CASE WHEN e.seq IS NOT NULL THEN e.data->>'result'
+            WHEN s.run_id <> (SELECT x.run_id FROM cell.events x WHERE x.edge_id = s.edge_id
+                              ORDER BY x.seq DESC LIMIT 1) THEN 'incomplete'
+            ELSE 'running' END                             AS result,
+       (e.data->>'wafers')::int                            AS wafers,
+       (e.data->>'passed')::int                            AS passed,
+       (e.data->>'rejected')::int                          AS rejected,
+       s.seq AS start_seq, e.seq AS end_seq
+FROM cell.events s
+LEFT JOIN cell.events e
+       ON e.kind = 'cycle_end' AND e.edge_id = s.edge_id AND e.cycle_id = s.cycle_id
+WHERE s.kind = 'cycle_start';
+
+CREATE OR REPLACE VIEW cell.wafers AS
+SELECT w.edge_id, w.run_id, w.cycle_id, w.disk, w.seq,
+       w.ts_edge                              AS start_ts,
+       (w.data->>'yellow_level')::int         AS yellow_level,
+       i.ts_edge                              AS inspected_ts,
+       (i.data->>'result')::int               AS vision_result,      -- 1 pass, 2 reject, 3 no tape
+       i.data->>'result_name'                 AS verdict
+FROM cell.events w
+LEFT JOIN LATERAL (
+    SELECT * FROM cell.events i
+    WHERE i.kind = 'inspection' AND i.edge_id = w.edge_id AND i.cycle_id = w.cycle_id AND i.disk = w.disk
+    ORDER BY i.seq LIMIT 1) i ON true
+WHERE w.kind = 'wafer_start';
+
+CREATE OR REPLACE VIEW cell.faults AS
+SELECT f.edge_id, f.run_id, f.cycle_id, f.disk, f.seq,
+       (f.data->>'code')::int                 AS code,
+       f.data->>'text'                        AS text,
+       f.data->>'station'                     AS station,
+       (f.data->>'at_step')::int              AS at_step,
+       f.step_name                            AS at_step_name,
+       f.ts_edge                              AS start_ts,
+       c.ts_edge                              AS cleared_ts,
+       COALESCE((c.data->>'down_s')::numeric,
+                EXTRACT(EPOCH FROM c.ts_edge - f.ts_edge)::numeric) AS down_s,
+       f.regs, f.coils
+FROM cell.events f
+LEFT JOIN LATERAL (
+    SELECT * FROM cell.events c
+    WHERE c.kind = 'fault_cleared' AND c.edge_id = f.edge_id AND c.seq > f.seq
+    ORDER BY c.seq LIMIT 1) c ON true
+WHERE f.kind = 'fault';
+
+-- Each event's e10 state holds until the edge's next event. The newest event holds until now if the edge
+-- is online (retained status), else until its last heartbeat. Across an edge restart (new run_id) no claim
+-- is made for the gap.
+CREATE OR REPLACE VIEW cell.e10_intervals AS
+SELECT x.edge_id, x.run_id, x.seq, x.e10, x.ts_edge AS start_ts,
+       CASE WHEN x.next_ts IS NULL AND st.online THEN clock_timestamp()
+            WHEN x.next_ts IS NULL THEN GREATEST(x.ts_edge, COALESCE(st.ts_edge, x.ts_edge))
+            WHEN x.next_run <> x.run_id THEN x.ts_edge
+            ELSE x.next_ts END AS end_ts
+FROM (SELECT e.edge_id, e.run_id, e.seq, e.e10, e.ts_edge,
+             lead(e.ts_edge) OVER w AS next_ts,
+             lead(e.run_id)  OVER w AS next_run
+      FROM cell.events e
+      WINDOW w AS (PARTITION BY e.edge_id ORDER BY e.seq)) x
+LEFT JOIN cell.edge_status st ON st.edge_id = x.edge_id;
+
+CREATE OR REPLACE VIEW cell.ingest_status AS
+SELECT edge_id,
+       count(*)                                  AS events,
+       min(seq)                                  AS min_seq,
+       max(seq)                                  AS max_seq,
+       max(seq) - min(seq) + 1 - count(*)        AS missing_seqs,
+       max(ts_ingested)                          AS last_ingested,
+       percentile_cont(0.5)  WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM ts_ingested - ts_edge)) AS latency_p50_s,
+       percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM ts_ingested - ts_edge)) AS latency_p95_s
+FROM cell.events
+GROUP BY edge_id;
+
+CREATE OR REPLACE VIEW cell.latest_state AS
+SELECT DISTINCT ON (edge_id) edge_id, seq, ts_edge, kind, cycle_id, disk, step, step_name, e10,
+       (regs->>'fault_code')::int AS fault_code, (regs->>'pass_count')::int AS pass_count,
+       (regs->>'reject_count')::int AS reject_count
+FROM cell.events
+ORDER BY edge_id, seq DESC;
+
+-- KPIs over a time window. Definitions follow ISO 22400-2 as far as Modbus shows the cell:
+--   known_s       time in PRODUCTIVE + STANDBY + UNSCHEDULED_DOWN (UNKNOWN = PLC not answering, excluded)
+--   availability  (known_s - down_s) / known_s       share of the time the cell was not faulted
+--   utilization   productive_s / known_s             share of the time a cycle was running
+--   mtbf_s        productive_s / faults              mean running time between faults
+--   mttr_s        mean time from fault to fault reset
+--   pass_ratio    passed / (passed + rejected)       camera verdicts (no-tape wafers are faults)
+CREATE OR REPLACE FUNCTION cell.kpi(p_from timestamptz, p_to timestamptz, p_edge text DEFAULT 'edge01')
+RETURNS TABLE (t_from timestamptz, t_to timestamptz,
+               productive_s numeric, standby_s numeric, down_s numeric, unknown_s numeric, known_s numeric,
+               availability numeric, utilization numeric,
+               faults bigint, mtbf_s numeric, mttr_s numeric,
+               cycles_ok bigint, cycles_faulted bigint, mean_cycle_s numeric,
+               wafers_passed bigint, wafers_rejected bigint, wafers_no_tape bigint,
+               pass_ratio numeric, wafers_per_hour numeric)
+LANGUAGE sql STABLE AS $$
+WITH iv AS (
+    SELECT i.e10, GREATEST(i.start_ts, p_from) AS s, LEAST(i.end_ts, p_to) AS e
+    FROM cell.e10_intervals i
+    WHERE i.edge_id = p_edge AND i.end_ts > p_from AND i.start_ts < p_to
+), t AS (
+    SELECT COALESCE(SUM(EXTRACT(EPOCH FROM e - s)) FILTER (WHERE e10 = 'PRODUCTIVE'), 0)::numeric       AS prod,
+           COALESCE(SUM(EXTRACT(EPOCH FROM e - s)) FILTER (WHERE e10 = 'STANDBY'), 0)::numeric          AS stby,
+           COALESCE(SUM(EXTRACT(EPOCH FROM e - s)) FILTER (WHERE e10 = 'UNSCHEDULED_DOWN'), 0)::numeric AS down,
+           COALESCE(SUM(EXTRACT(EPOCH FROM e - s)) FILTER (WHERE e10 = 'UNKNOWN'), 0)::numeric          AS unkn
+    FROM iv WHERE e > s
+), f AS (
+    SELECT count(*) AS n, avg(down_s) AS mttr FROM cell.faults
+    WHERE edge_id = p_edge AND start_ts >= p_from AND start_ts < p_to
+), c AS (
+    SELECT count(*) FILTER (WHERE result = 'ok')    AS ok,
+           count(*) FILTER (WHERE result = 'fault') AS faulted,
+           avg(duration_s) FILTER (WHERE result = 'ok' AND NOT partial) AS mean_s
+    FROM cell.cycles WHERE edge_id = p_edge AND start_ts >= p_from AND start_ts < p_to
+), w AS (
+    SELECT count(*) FILTER (WHERE vision_result = 1) AS passed,
+           count(*) FILTER (WHERE vision_result = 2) AS rejected,
+           count(*) FILTER (WHERE vision_result = 3) AS no_tape
+    FROM cell.wafers WHERE edge_id = p_edge AND inspected_ts >= p_from AND inspected_ts < p_to
+)
+SELECT p_from, p_to,
+       round(t.prod, 1), round(t.stby, 1), round(t.down, 1), round(t.unkn, 1),
+       round(t.prod + t.stby + t.down, 1),
+       CASE WHEN t.prod + t.stby + t.down > 0 THEN round(1 - t.down / (t.prod + t.stby + t.down), 4) END,
+       CASE WHEN t.prod + t.stby + t.down > 0 THEN round(t.prod / (t.prod + t.stby + t.down), 4) END,
+       f.n,
+       CASE WHEN f.n > 0 THEN round(t.prod / f.n, 1) END,
+       round(f.mttr, 1),
+       c.ok, c.faulted, round(c.mean_s, 1),
+       w.passed, w.rejected, w.no_tape,
+       CASE WHEN w.passed + w.rejected > 0 THEN round(w.passed::numeric / (w.passed + w.rejected), 4) END,
+       CASE WHEN t.prod + t.stby + t.down > 0
+            THEN round((w.passed + w.rejected) * 3600.0 / (t.prod + t.stby + t.down), 1) END
+FROM t, f, c, w;
+$$;

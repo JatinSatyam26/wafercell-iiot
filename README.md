@@ -25,7 +25,7 @@ What this project reads from the PLC: [`docs/cell_modbus_map.md`](docs/cell_modb
 | `sim/fake_plc.py` v3: stand-in PLC with the cell's full register map, sequencer and replay modes, ground-truth log | done, tested 2026-11-30 |
 | `tools/capture_check.py`: read-only poller + scorer against the ground truth | done, reads the full map |
 | `edge/edge_node.py`: read-only Modbus -> events -> SQLite outbox -> MQTT (QoS 1, TLS) | done, tested offline 2026-11-30; EMQX (MQTT 5/TLS) test pending the account |
-| Cloud: managed MQTT broker, ingestor, PostgreSQL schema and KPI views | planned |
+| `cloud/cloud_ingest.py` + `sql/cloud_schema.sql`: MQTT -> PostgreSQL, views and `cell.kpi()` | done, tested offline 2026-11-30; Neon/EMQX run pending the accounts |
 | Application: dashboard, operator HMI, read-only MCP server | planned |
 
 ## Quick start (Windows)
@@ -98,7 +98,34 @@ $py = "$env:USERPROFILE\venvs\wafercell\Scripts\python.exe"
 & $py edge\edge_node.py --broker local
 ```
 
+## The cloud side (`cloud/cloud_ingest.py`, `sql/cloud_schema.sql`)
+
+```
+broker (persistent session) -> cloud_ingest.py -> cell.events (unique edge_id, seq) -> views + cell.kpi()
+```
+
+- **Ingestor**: subscribes with a persistent session, writes each batch in one transaction with
+  `ON CONFLICT (edge_id, seq) DO NOTHING`, and sends the broker's acknowledgement only **after** the commit, so a
+  crash between broker and database makes the broker deliver again instead of losing the event. Bad JSON or
+  schema failures go to `cell.ingest_rejects`. The database link closes when idle so Neon can scale to zero.
+- **Database** (one table, the rest are views): `cell.cycles`, `cell.wafers`, `cell.faults`, `cell.e10_intervals`,
+  `cell.ingest_status` (missing sequence numbers, edge-to-database latency), `cell.latest_state`, and
+  `cell.kpi(from, to)`: availability, utilization, MTBF, MTTR, mean cycle time, throughput and pass ratio, defined
+  in the SQL file after ISO 22400-2 as far as Modbus shows the cell.
+- **Setup**: `tools/setup_cloud_db.py --db neon --roles` creates the schema and three least-privilege logins
+  (`ingest_rw` writes; `grafana_ro` and `mcp_ro` can only read) and writes their URLs into `.env`.
+- **Repair**: `tools/repair_gaps.py` lists sequence numbers the database is missing and marks them unsent in the
+  edge's outbox; the running edge resends them and duplicates are ignored.
+
 ## Results so far
+
+**Ingestor crash, offline test (2026-11-30).** Stand-in PLC -> edge -> local broker -> ingestor -> local
+PostgreSQL, ingestor killed for 15 s mid-run. The local test broker did not keep the ingestor's session, so 27
+events (seq 29-55) did not reach the database; `cell.ingest_status` reported them as missing. `repair_gaps.py`
+marked them unsent, the edge resent them, and the database ended with all 149 events, none missing; median
+edge-to-database latency 0.55 s (p95 33 s, the events that waited out the crash). On EMQX the persistent session
+should cover this case without a repair; that is the next test.
+
 
 **Edge to broker, offline test (2026-11-30).** Stand-in PLC at `--time-scale 0.05`, edge polling every 100 ms,
 local broker stopped for 20 s mid-run: the edge kept polling and held 32 events in the outbox, resent them when the

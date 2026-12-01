@@ -298,10 +298,19 @@ class Publisher:
         self.c.connect_async(self.a.broker_host, self.a.broker_port, keepalive=30,
                              clean_start=True if self.v5 else mqtt.MQTT_CLEAN_START_FIRST_ONLY)
         self.c.loop_start()
+        next_rescan, stuck = 0.0, None
         while not self.stop.is_set():
             if not self.connected or self.killed:
                 time.sleep(0.2)
                 continue
+            if time.monotonic() >= next_rescan:              # rows marked unsent again (tools/repair_gaps.py)
+                next_rescan = time.monotonic() + 5
+                first = self.outbox.first_pending()
+                with self.lock:                          # act only if the same row was unsent 5 s ago too
+                    if first and first == stuck and first <= self.sent_upto and not self.mid2seq:
+                        print(f'[mqtt] outbox has unsent rows from seq {first}: resending', flush=True)
+                        self.sent_upto = first - 1
+                stuck = first
             if time.monotonic() >= self.next_status:
                 self.next_status = time.monotonic() + self.a.heartbeat
                 self._send(self.topic_status, json.dumps(self.status_fn(online=True)), retain=True)
