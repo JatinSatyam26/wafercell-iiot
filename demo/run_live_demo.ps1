@@ -1,0 +1,46 @@
+# Live demo without the bench: the cell team's bench-3 simulator drives the whole pipeline.
+#
+#   .\demo\run_live_demo.ps1 -CellScripts "<folder with plc_sim.py and the three bridges>"
+#
+# Opens one window per process:
+#   1 broker      tools/local_broker.py            MQTT on 127.0.0.1:1883
+#   2 cloud       cloud/cloud_ingest.py            MQTT -> Neon (login ingest_rw)
+#   3 PLC (sim)   plc_sim.py                       bench 3's PLC program on 127.0.0.1:5020; type "start" there
+#   4-6 bridges   m1/pro600/vision_bridge.py --sim  no robots, no camera: they only talk to the simulator
+#   7 edge        edge/edge_node.py --edge-id sim01 read-only Modbus -> outbox -> MQTT
+# Then watch Grafana (Edge = sim01, Last 15 minutes) and ask Claude Desktop (MCP server "wafercell").
+# plc_sim.py and the bridges are the cell team's (Alonso Preciado Martinez); they are not in this repo.
+# Close the windows to stop. Nothing here can reach the real cell: everything binds to 127.0.0.1 and
+# the bridges run with --sim.
+param(
+    [string]$CellScripts = "$env:USERPROFILE\OneDrive\03_projects\IIOT Prof Ameri Work\bench3_run_2026-11-30",
+    [string]$EdgeId = "sim01",
+    [string]$RunId = ("sim-" + (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHHmmssZ")),
+    [string]$Wafers = "blue,green"
+)
+$ErrorActionPreference = "Stop"
+$repo = Split-Path -Parent $PSScriptRoot
+$py = Join-Path $env:USERPROFILE "venvs\wafercell\Scripts\python.exe"      # pipeline venv
+$cell = Join-Path $env:USERPROFILE "venvs\cell_bench3\Scripts\python.exe"  # the cell team's scripts
+foreach ($p in @($py, $cell, (Join-Path $CellScripts "plc_sim.py"))) {
+    if (-not (Test-Path $p)) { Write-Error "missing: $p"; exit 1 }
+}
+
+function Open-Window([string]$title, [string]$dir, [string]$cmd) {
+    $full = "`$host.UI.RawUI.WindowTitle = '$title'; Set-Location -LiteralPath '$dir'; $cmd"
+    Start-Process powershell -ArgumentList @('-NoExit', '-NoProfile', '-Command', $full) | Out-Null
+    Start-Sleep -Milliseconds 800
+}
+
+Open-Window "1 broker" $repo "& '$py' tools\local_broker.py"
+Start-Sleep -Seconds 2
+Open-Window "2 cloud ingest" $repo "& '$py' cloud\cloud_ingest.py --broker local --db neon-ingest"
+Open-Window "3 PLC simulator - type start" $CellScripts "& '$cell' plc_sim.py --wafers $Wafers"
+Start-Sleep -Seconds 2
+Open-Window "4 M1 bridge (sim)" $CellScripts "& '$cell' m1_bridge.py --sim"
+Open-Window "5 Pro 600 bridge (sim)" $CellScripts "& '$cell' pro600_bridge.py --sim"
+Open-Window "6 vision bridge (sim)" $CellScripts "& '$cell' vision_bridge.py --sim"
+Open-Window "7 edge $EdgeId" $repo "& '$py' edge\edge_node.py --edge-id $EdgeId --run-id $RunId --plc-host 127.0.0.1 --plc-port 5020 --broker local"
+
+Write-Host "Started run $RunId. In window 3 type: start   (reload restocks the yellow rack; help lists commands)"
+Write-Host "Grafana: Edge = $EdgeId, time range Last 15 minutes."
