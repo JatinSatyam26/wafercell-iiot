@@ -1,7 +1,7 @@
 # Start the stand-in Micro850 on 127.0.0.1:5020 with a fresh run id.
 # Usage:  .\run_fake_plc.ps1                                     (sequencer, endless, bench timings)
 #         .\run_fake_plc.ps1 -Cycles 20 -FaultEvery 5 -TimeScale 0.2
-#         .\run_fake_plc.ps1 -Replay data\recorded\cell_log_2026-11-04.csv -Speed 4
+#         .\run_fake_plc.ps1 -Replay <cell_log.csv> -Speed 4
 param(
     [string]$RunId = "",
     [int]$Cycles = 0,

@@ -16,10 +16,10 @@ Two ways to drive it:
                   python sim/fake_plc.py
                   python sim/fake_plc.py --cycles 6 --fault 3@2 --fault 4@4.2 --time-scale 0.2
 
-  REPLAY      plays back cell logs recorded on the real bench (Run_logger CSV:
-              one row per second plus one per step change), writing the PLC
-              columns into the same registers.
-                  python sim/fake_plc.py --replay data/recorded/cell_log_2026-11-04.csv --speed 4
+  REPLAY      plays back a log written by the cell's own logger (Run_logger
+              CSV: one row per second plus one per step change), writing the
+              PLC columns into the same registers.
+                  python sim/fake_plc.py --replay <cell_log.csv> --speed 4
 
 Register map: wafercell/cellmap.py and docs/cell_modbus_map.md. The PLC
 program, the map and the bridges are the cell team's (Alonso Preciado
@@ -278,7 +278,7 @@ class CellSim:
     def planned_fault(self):
         return self.faults_plan.get((self.cycle, self.disk))
 
-    # ---- bridge behaviour (times from the bench, see docs/cell_modbus_map.md)
+    # ---- bridge behaviour (stage times measured on bench 1, see docs/cell_modbus_map.md)
     def plan_m1(self, job):
         i, a = self.img, self.a
         if job == 2:
@@ -703,7 +703,7 @@ def main():
                            ('--to-pick', 3.8, 'conveyor laser -> pick point'),
                            ('--p6', 22.0, 'Pro 600 sort to a rack'), ('--ret', 8.5, 'carrier return to datum'),
                            ('--home', 5.0, 'conveyor homing (first START after power-on)')]:
-        g.add_argument(flag, type=float, default=val, help=f's, {txt} (bench value {val})')
+        g.add_argument(flag, type=float, default=val, help=f's, {txt} (measured on bench 1, same PLC program: {val})')
     g.add_argument('--vision', type=float, default=1.2, help='s for the camera vote (5 frames); not time-scaled')
     g.add_argument('--p6-blow', type=float, default=0.1, help='s Vac_Blow pulse; not time-scaled')
     g.add_argument('--ack', type=float, default=0.01,

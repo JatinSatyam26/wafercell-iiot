@@ -77,10 +77,12 @@ project measures.
 | 8 | yellow rack level 2 | 17 | home request |
 | 9 | blue rack level 1 | | |
 
-## Measured stage times (bench, two-wafer runs)
+## Stage times used by the stand-in PLC
 
-M1 pick and place 21 s (level 1) / 30 s (level 2), conveyor to laser 4.8 s, laser 4.9 s, conveyor to pick point
-3.8 s, Pro 600 sort 22 s, carrier return 8.5 s: about 135-150 s per two-wafer run (139.9 s in the recorded runs).
+Measured by the cell team on **bench 1**, which runs the same PLC program (cell log, 2026-09-24 runs): M1 pick and
+place 21 s (level 1) / 30 s (level 2), conveyor to laser 4.8 s, laser 4.9 s, conveyor to pick point 3.8 s, Pro 600
+sort 22 s, carrier return 8.5 s: about 135-150 s per two-wafer run. Bench 3's own times have not been measured yet;
+its robots have their own taught points, so they may differ.
 
 ## Not on Modbus
 

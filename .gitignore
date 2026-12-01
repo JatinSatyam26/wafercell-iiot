@@ -4,5 +4,5 @@ __pycache__/
 runs/*
 !runs/examples/
 
-# recorded bench logs: kept local until publishing them is approved
+# bench-1 logs from the cell team's logger: local reference only, never published
 data/recorded/
