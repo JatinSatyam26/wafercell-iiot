@@ -37,6 +37,9 @@ What it does, in the order data flows:
 The edge opens no inbound port and never writes to the PLC.
 """
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import logging
 import signal
@@ -49,6 +52,7 @@ import uuid
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -65,6 +69,15 @@ from wafercell.modbus_ro import READ_ERRORS, ReadOnlyModbus  # noqa: E402
 
 VERSION = 'edge_node 1.0'
 PREFIX = 'asu/poly/rsil/wafercell'                    # ISA-95: enterprise/site/area/work centre
+AZURE_API = '2021-04-12'
+
+
+def azure_sas(host, device_id, key_b64, ttl_s):
+    """Azure IoT Hub device SAS token: HMAC-SHA256 of '<resource>\\n<expiry>' with the device's own key."""
+    sr = quote(f'{host}/devices/{device_id}', safe='')
+    se = int(time.time()) + int(ttl_s)
+    sig = base64.b64encode(hmac.new(base64.b64decode(key_b64), f'{sr}\n{se}'.encode(), hashlib.sha256).digest())
+    return f'SharedAccessSignature sr={sr}&sig={quote(sig, safe="")}&se={se}'
 
 
 def load_env(path):
@@ -195,6 +208,7 @@ class Publisher:
         self.stop = threading.Event()
         v5 = a.mqtt_version == '5'
         self.v5 = v5
+        self.azure = a.broker == 'azure'
         self.c = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=a.client_id,
                              protocol=mqtt.MQTTv5 if v5 else mqtt.MQTTv311,
                              clean_session=None if v5 else True)
@@ -206,8 +220,8 @@ class Publisher:
             self.c.tls_set_context(ctx)
         self.c.max_inflight_messages_set(self.WINDOW)
         self.c.reconnect_delay_set(1, 30)
-        self.c.will_set(self.topic_status, json.dumps({'edge_id': a.edge_id, 'online': False, 'reason': 'last will',
-                                                       'ts': None}), qos=1, retain=True)
+        self.c.will_set(self.wire(self.topic_status), json.dumps({'edge_id': a.edge_id, 'online': False, 'reason': 'last will',
+                                                       'ts': None}), qos=1, retain=not self.azure)
         self.c.on_connect = self.on_connect
         self.c.on_disconnect = self.on_disconnect
         self.c.on_publish = self.on_publish
@@ -258,6 +272,14 @@ class Publisher:
         self.counts['acked'] += 1
 
     # ---- sending (publisher thread)
+    def wire(self, topic):
+        """The MQTT topic actually published. Azure IoT Hub accepts device telemetry on one topic only,
+        devices/<id>/messages/events/, so the ISA-95 topic travels as the message property 'uns'."""
+        if not self.azure:
+            return topic
+        return f'devices/{self.a.edge_id}/messages/events/' + urlencode(
+            {'$.ct': 'application/json', '$.ce': 'utf-8', 'uns': topic})
+
     def _props(self, content_type='application/json'):
         if not self.v5:
             return None
@@ -285,7 +307,8 @@ class Publisher:
         if not self._rate_ok() or not self.connected:
             return False
         # no lock held here: paho may run on_publish on its network thread while holding its own lock
-        info = self.c.publish(topic, payload, qos=1, retain=retain, properties=self._props())
+        info = self.c.publish(self.wire(topic), payload, qos=1, retain=retain and not self.azure,
+                              properties=self._props())
         if info.rc != mqtt.MQTT_ERR_SUCCESS:
             return False
         with self.lock:
@@ -343,7 +366,7 @@ class Publisher:
             time.sleep(0.1)
         self.stop.set()
         if self.connected:                               # graceful: say so, rather than leave it to the Will
-            info = self.c.publish(self.topic_status, json.dumps(self.status_fn(online=False, reason='shutdown')),
+            info = self.c.publish(self.wire(self.topic_status), json.dumps(self.status_fn(online=False, reason='shutdown')),
                                   qos=1, retain=True)
             try:
                 info.wait_for_publish(3)
@@ -363,9 +386,9 @@ def parse():
     ap.add_argument('--plc-port', type=int, default=5020, help='5020 = stand-in PLC; 502 = the real PLC')
     ap.add_argument('--poll-ms', type=float, default=100.0)
     ap.add_argument('--outbox', default=None, help='default runs/edge/<edge-id>/outbox.sqlite (keep it: seq never repeats)')
-    ap.add_argument('--broker', choices=['emqx', 'local', 'none'], default='emqx',
-                    help='emqx = EMQX Cloud over TLS (MQTT 5); local = tools/local_broker.py (MQTT 3.1.1); '
-                         'none = outbox only')
+    ap.add_argument('--broker', choices=['azure', 'emqx', 'local', 'none'], default='azure',
+                    help='azure = Azure IoT Hub over TLS (MQTT 3.1.1, device SAS key); emqx = EMQX Cloud over TLS '
+                         '(MQTT 5); local = tools/local_broker.py (MQTT 3.1.1, no TLS); none = outbox only')
     ap.add_argument('--broker-host')
     ap.add_argument('--broker-port', type=int)
     ap.add_argument('--mqtt-version', choices=['5', '3.1.1'])
@@ -400,6 +423,19 @@ def parse():
             sys.exit('EMQX_EDGE_PASSWORD is empty in .env')
         if a.tls and not Path(a.ca).exists():
             sys.exit(f'CA certificate missing: {a.ca} (EMQX Overview page -> download the CA certificate)')
+    elif a.broker == 'azure':
+        a.broker_host = a.broker_host or env.get('AZURE_IOTHUB_HOST')
+        a.broker_port = a.broker_port or 8883
+        a.mqtt_version, a.tls, a.ca = '3.1.1', True, None      # TLS 1.2+, the system's trusted roots
+        key = env.get(f'AZURE_DEVICE_KEY_{a.edge_id.upper()}')        # each edge has its own device identity
+        if not a.broker_host or not key:
+            sys.exit(f'AZURE_IOTHUB_HOST / AZURE_DEVICE_KEY_{a.edge_id.upper()} missing in .env '
+                     f'(register device {a.edge_id} in the hub; see the README)')
+        a.client_id = a.edge_id                                 # IoT Hub: the MQTT client id IS the device id
+        a.username = f'{a.broker_host}/{a.edge_id}/?api-version={AZURE_API}'
+        a.password = azure_sas(a.broker_host, a.edge_id, key, ttl_s=7 * 24 * 3600)
+        if a.heartbeat < 60:
+            a.heartbeat = 60.0                                  # F1 hub: 8,000 messages a day
     elif a.broker == 'local':
         a.broker_host = a.broker_host or '127.0.0.1'
         a.broker_port = a.broker_port or 1883

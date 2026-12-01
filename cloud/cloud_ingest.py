@@ -4,8 +4,16 @@
 """
 Cloud ingestor: MQTT (the broker) -> PostgreSQL (the single source of truth).
 
-    python cloud/cloud_ingest.py                          # EMQX Cloud (MQTT 5/TLS) -> Neon, as ingest01 / ingest_rw
+    python cloud/cloud_ingest.py                          # Azure IoT Hub -> Neon (login ingest_rw)
     python cloud/cloud_ingest.py --broker local --db local   # offline test: local broker -> laptop PostgreSQL
+    python cloud/cloud_ingest.py --broker emqx            # EMQX Cloud (MQTT 5/TLS) -> Neon
+
+Azure IoT Hub: the edge publishes to the hub over MQTT/TLS with its own device key; this ingestor reads
+the hub's built-in Event Hub-compatible endpoint (AMQP over TLS) with a receive-only policy (ingest-read)
+and its own consumer group. It starts at the oldest message the hub still holds (1 day on the F1 tier);
+anything already stored is a duplicate and is dropped by the key below, so a restart loses nothing. Each
+message carries the device id the hub authenticated, and an event whose edge_id is not that device is
+rejected: a device can only report as itself.
 
 Delivery guarantees, end to end:
   * A persistent MQTT session (fixed client id, clean start off, 7-day session expiry on MQTT 5), so the broker
@@ -19,6 +27,7 @@ The database connection is closed after --idle-close s without traffic, so Neon 
 import argparse
 import json
 import queue
+from collections import namedtuple
 import ssl
 import sys
 import threading
@@ -57,6 +66,9 @@ ON CONFLICT (edge_id) DO UPDATE SET online = EXCLUDED.online, ts_edge = EXCLUDED
 INSERT_REJECT = 'INSERT INTO cell.ingest_rejects (topic, reason, payload) VALUES (%s, %s, %s)'
 
 
+Msg = namedtuple('Msg', 'topic payload device', defaults=(None,))
+
+
 def parse_ts(s):
     return datetime.fromisoformat(s.replace('Z', '+00:00')) if s else None
 
@@ -75,6 +87,8 @@ class Ingestor:
         self.last_latency = None
         v5 = a.mqtt_version == '5'
         self.v5 = v5
+        if a.broker == 'azure':                         # Event Hub consumer instead of MQTT (run_azure)
+            return
         self.c = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=a.client_id,
                              protocol=mqtt.MQTTv5 if v5 else mqtt.MQTTv311,
                              clean_session=None if v5 else False, manual_ack=True)
@@ -127,6 +141,10 @@ class Ingestor:
                 p = json.loads(m.payload)
             except ValueError as e:
                 rejects.append((m.topic, f'bad JSON: {e}', m.payload[:4000].decode('utf-8', 'replace')))
+                continue
+            if m.device and isinstance(p, dict) and p.get('edge_id') != m.device:
+                rejects.append((m.topic, f'edge_id {p.get("edge_id")!r} sent by device {m.device!r}',
+                                m.payload[:4000].decode('utf-8', 'replace')))
                 continue
             if m.topic == TOPIC_EVENTS:
                 errs = sorted(self.validator.iter_errors(p), key=lambda e: e.path)
@@ -201,8 +219,60 @@ class Ingestor:
                 print(f'[ingest] received {s["received"]}, inserted {s["inserted"]}, duplicates {s["duplicates"]}, '
                       f'status {s["status"]}, rejected {s["rejected"]}, db errors {s["db_errors"]}{lat}', flush=True)
 
+    def report(self):
+        s = self.stats
+        lat = f', last edge->db {self.last_latency:.2f} s' if self.last_latency is not None else ''
+        print(f'[ingest] received {s["received"]}, inserted {s["inserted"]}, duplicates {s["duplicates"]}, '
+              f'status {s["status"]}, rejected {s["rejected"]}, db errors {s["db_errors"]}{lat}', flush=True)
+
+    def run_azure(self):
+        from azure.eventhub import EventHubConsumerClient
+        a = self.a
+        client = EventHubConsumerClient.from_connection_string(a.eh_conn, consumer_group=a.consumer_group)
+        self.eh = client
+        next_report = [time.monotonic() + 10]
+
+        def on_batch(ctx, events):
+            msgs = []
+            for ev in events:
+                props = {(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+                         for k, v in (ev.properties or {}).items()}
+                sysp = {(k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+                        for k, v in (ev.system_properties or {}).items()}
+                msgs.append(Msg(props.get('uns', ''), ev.body_as_str(encoding='utf-8').encode('utf-8'),
+                                sysp.get('iothub-connection-device-id')))
+            self.stats['received'] += len(msgs)
+            while msgs and not self.stop.is_set():
+                try:
+                    self.write_batch(msgs)
+                    break
+                except psycopg.Error as e:              # keep the batch and retry: the hub still holds it
+                    self.stats['db_errors'] += 1
+                    print(f'[ingest] database error, retrying the batch: {str(e).strip()[:200]}', flush=True)
+                    self.close_db()
+                    self.stop.wait(min(30, 2 ** min(self.stats['db_errors'], 5)))
+            if self.conn is not None and time.monotonic() - self.last_db > a.idle_close:
+                self.close_db()
+            if time.monotonic() >= next_report[0]:
+                next_report[0] = time.monotonic() + 10
+                self.report()
+
+        def on_error(ctx, err):
+            print(f'[azure] {type(err).__name__}: {str(err)[:200]} (the client reconnects)', flush=True)
+
+        print(f'[azure] reading {a.eh_name} (consumer group {a.consumer_group}) from the oldest retained message',
+              flush=True)
+        with client:
+            client.receive_batch(on_event_batch=on_batch, on_error=on_error, starting_position='-1',
+                                 max_batch_size=a.batch, max_wait_time=1)
+
     def shutdown(self):
         self.stop.set()
+        if self.a.broker == 'azure':
+            if getattr(self, 'eh', None):
+                self.eh.close()
+            self.close_db()
+            return
         self.c.disconnect()
         self.c.loop_stop()
         self.close_db()
@@ -210,7 +280,7 @@ class Ingestor:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--broker', choices=['emqx', 'local'], default='emqx')
+    ap.add_argument('--broker', choices=['azure', 'emqx', 'local'], default='azure')
     ap.add_argument('--db', default='neon-ingest', help='neon-ingest (default) | local | a postgresql:// URL')
     ap.add_argument('--client-id', default='ingest01-svc', help='fixed: the broker keeps this session')
     ap.add_argument('--ca', default=str(ROOT / 'certs' / 'emqxsl-ca.crt'))
@@ -222,7 +292,13 @@ def main():
     env = load_env()
     a.db_url = db_url(a.db, env)
     a.username = a.password = None
-    if a.broker == 'emqx':
+    if a.broker == 'azure':
+        a.eh_conn, a.consumer_group = env.get('AZURE_EH_CONN'), env.get('AZURE_EH_CONSUMER_GROUP') or '$Default'
+        if not a.eh_conn:
+            sys.exit('AZURE_EH_CONN missing in .env (Event Hub-compatible endpoint of the hub, policy ingest-read)')
+        a.eh_name = dict(kv.split('=', 1) for kv in a.eh_conn.split(';') if '=' in kv).get('EntityPath', '?')
+        a.broker_host, a.broker_port, a.mqtt_version, a.tls = env.get('AZURE_IOTHUB_HOST'), 5671, None, True
+    elif a.broker == 'emqx':
         a.broker_host, a.broker_port = env.get('EMQX_HOST'), int(env.get('EMQX_PORT') or 8883)
         a.mqtt_version, a.tls = '5', True
         a.username, a.password = env.get('EMQX_INGEST_USER'), env.get('EMQX_INGEST_PASSWORD')
@@ -235,7 +311,7 @@ def main():
     db_name = a.db if '://' not in a.db else 'given URL'
     print(f'cloud_ingest: {a.broker_host}:{a.broker_port} -> database {db_name}; topics {TOPIC_EVENTS}, '
           f'{TOPIC_STATUS}', flush=True)
-    t = threading.Thread(target=ing.run, daemon=True)
+    t = threading.Thread(target=ing.run_azure if a.broker == 'azure' else ing.run, daemon=True)
     t.start()
     try:
         if a.duration:
