@@ -379,6 +379,8 @@ def parse():
     ap.add_argument('--raw-log', help='also append every poll in which a value changed to this JSONL file')
     ap.add_argument('--duration', type=float, default=0, help='s to run, then stop cleanly (0 = until Ctrl+C)')
     ap.add_argument('--quiet', action='store_true', help='no per-event console lines')
+    ap.add_argument('--drain-only', action='store_true',
+                    help='no PLC polling: publish what the outbox holds (e.g. a rebuilt outbox), stop when all is acked')
     a = ap.parse_args()
 
     env = load_env(a.env)
@@ -438,6 +440,21 @@ def main():
 
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    if a.drain_only:
+        if not pub:
+            sys.exit('--drain-only needs a broker')
+        print(f'{VERSION}: {a.edge_id} drain only: outbox {a.outbox} {outbox.stats()} -> '
+              f'{a.broker_host}:{a.broker_port}', flush=True)
+        t_stop = time.monotonic() + a.duration if a.duration else None
+        while not stop.is_set() and outbox.stats()['pending'] and not (t_stop and time.monotonic() >= t_stop):
+            stop.wait(2)
+            o = outbox.stats()
+            print(f'[edge] published {pub.counts["published"]}, acked {pub.counts["acked"]}; '
+                  f'outbox pending {o["pending"]}', flush=True)
+        pub.shutdown()
+        print(f'outbox at exit: {outbox.stats()}', flush=True)
+        outbox.close()
+        return
     print(f'{VERSION}: {a.edge_id} run {a.run_id}; PLC {a.plc_host}:{a.plc_port} every {a.poll_ms:.0f} ms '
           f'(read-only: FC01/FC03); outbox {a.outbox} {outbox.stats()}; broker '
           f'{a.broker if a.broker == "none" else f"{a.broker_host}:{a.broker_port}"}', flush=True)

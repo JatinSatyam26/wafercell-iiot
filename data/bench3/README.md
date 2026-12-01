@@ -5,14 +5,14 @@ over read-only Modbus TCP (FC01/FC03, 100 ms polling). One JSON event per line, 
 `schemas/wafercell.event.v1.json`. The PLC program, the robot bridges and the taught points are the
 cell team's (Alonso Preciado Martinez); this project only reads the PLC.
 
-The files are rebuilt by `tools/rederive.py` from the raw polls the edge logged at the bench
+The files (seq 1-45 and 46-180, one stream for edge01) are rebuilt by `tools/rederive.py` from the raw polls the edge logged at the bench
 (`--raw-log`), using the current `wafercell/derive.py`. The live outbox of these sessions holds the
 same observations, derived by older versions of the edge logic. Timestamps are UTC (`ts_edge`); local
 time at the bench was UTC-7.
 
 | Day | Events | Cycles started | Completed OK |
 |---|---|---|---|
-| 2026-11-30 | 45 | 3 | 0. All three ended in fault 3 (wafer not detected in the carrier) |
+| 2026-11-30 | 45 | 4 | 0. Three ended in fault 3 (wafer not detected in the carrier); the fourth was still running when the edge was stopped |
 | 2026-12-01 | 135 | 10 | 2 OK (`c0006`, `c0010`), each 82 s: one wafer passed to the blue rack, one rejected to the black rack |
 
 What the faulted STARTs on 2026-12-01 were:
