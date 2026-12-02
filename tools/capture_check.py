@@ -32,7 +32,7 @@ from pymodbus.exceptions import ModbusException
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from wafercell.cellmap import COIL_BY_ADDR, COIL_READ_COUNT, HR_BY_ADDR, HR_READ_COUNT  # noqa: E402
 
-WATCH_HR = HR_BY_ADDR       # every named register in the cell's map
+WATCH_HR = {a: n for a, n in HR_BY_ADDR.items() if a < HR_READ_COUNT}   # every named register in the one FC03 read (heartbeat at 60 is outside it)
 WATCH_CO = COIL_BY_ADDR     # every named coil
 
 

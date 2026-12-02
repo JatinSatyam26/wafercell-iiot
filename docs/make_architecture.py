@@ -66,7 +66,7 @@ def main():
     y = band_y(0) + 0.14
     hb = BAND_H - 0.28
     box(ax, cx, y, 5.0, hb, 'Wafer-handling cell, bench 3 (real)',
-        ['Micro850 PLC: sequencer, 15 fault codes (cell team)', 'Dobot M1 Pro, Dobot Pro 600, conveyor, racks',
+        ['Micro850 PLC: sequencer, 15 fault codes (cell team)', 'Dobot M1 Pro, myCobot Pro 600, conveyor, racks',
          'camera + Vision AI (tape colour pass / reject)'], edge=MAROON)
     box(ax, cx + 5.25, y, 3.35, hb, 'Simulator (demo)',
         ['plc_sim.py: bench 3 PLC program', 'bridges in --sim: no robots move', '127.0.0.1:5020 only'])

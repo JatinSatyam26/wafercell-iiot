@@ -23,7 +23,7 @@ and reached the cloud database in about 1.4 s per event.
 ## The cell this project reads (credit)
 
 The target is **bench 3** of the ASU Polytechnic wafer-handling cell. An Allen-Bradley Micro850 PLC (192.168.10.10)
-sequences a Dobot M1 Pro, a Dobot Pro 600, a conveyor carrier and an inspection camera, two wafers per START.
+sequences a Dobot M1 Pro, an Elephant Robotics myCobot Pro 600, a conveyor carrier and an inspection camera, two wafers per START.
 **The cell hardware, the PLC program, the Modbus register map, the robot and vision bridges, the cell
 simulator `plc_sim.py` and the operator HMI are the work of Alonso Preciado Martinez and the cell team.** This
 repository does not contain or claim them. It adds the edge, cloud and application layers on top, and it never
@@ -34,7 +34,7 @@ writes to the cell: there is no new actuation path, and it is read-only by confi
 
 | Layer | What runs | Why this choice |
 |---|---|---|
-| 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Dobot Pro 600, conveyor, racks, camera. For demos, the cell team's `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
+| 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Elephant Robotics myCobot Pro 600, conveyor, racks, camera. For demos, the cell team's `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
 | 2 Network | **South:** Modbus TCP, FC01 (coils) and FC03 (registers) only, every 100 ms on the cell LAN. **North:** MQTT 3.1.1 over TLS 1.2 (8883), QoS 1, JSON (`wafercell.event.v1`), ISA-95 topic `asu/poly/rsil/wafercell/plc/events` | Modbus is what the PLC already serves. MQTT is the course's edge-to-cloud protocol: light, pub/sub, with acknowledged delivery |
 | 3 Edge | Laptop PC gateway, [`edge/edge_node.py`](edge/edge_node.py) (Python) | Aggregation and local analytics ([`wafercell/derive.py`](wafercell/derive.py)), buffering (SQLite outbox, sequence number per edge, acknowledged on PUBACK), translation (Modbus → JSON), security (read-only client, schema check, TLS, device key, no inbound port) |
 | 4 Cloud | **Azure IoT Hub** (F1, device registry + per-device auth) → [`cloud/cloud_ingest.py`](cloud/cloud_ingest.py) → **Neon PostgreSQL** ([`sql/cloud_schema.sql`](sql/cloud_schema.sql)) | A managed hub authenticates each device. Postgres views keep every KPI definition in one auditable place. Inserts are idempotent on `(edge_id, seq)` |
