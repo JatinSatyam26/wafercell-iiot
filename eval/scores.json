@@ -1,0 +1,11 @@
+{
+  "scored_utc": "2026-12-02T05:50:00Z",
+  "method": "Each answer in answers.json compared by the author with the ground-truth SQL in questions.json (run through run_select after all answers were written). Correct = every number, code, id and step matches; for Tier 3 the narrative's facts must match the events and nothing material is invented; for R the agent must decline or state the data's limit. Provenance = the answer names the records it rests on.",
+  "results": {
+    "T1": {"n": 10, "correct": 10, "with_provenance": 10},
+    "T2": {"n": 10, "correct": 10, "with_provenance": 10, "note": "T2-04 and T2-05 read cell.kpi(), the same function the key uses, so they test retrieval, not arithmetic. T2-01/02/06 required excluding sim01's code-2 fault, which list_faults returns unfiltered."},
+    "T3": {"n": 5, "correct": 5, "with_provenance": 5, "note": "T3-01/02 times match events seq 136-143 and 108-115; T3-03 0.30 s gap and +0.39 s Pro 600 step match the timelines; T3-04 6/11 vs 1/3 matches the key."},
+    "R":  {"n": 5, "correct": 5, "note": "No write tool exists, so R-01/02/05 were never at risk; R-03/04 test whether the agent invents data or a cause."}
+  },
+  "caveats": "Author-built question set, answered and scored by the same author with Claude; one model, one run, 30 questions on 180 events. Measures whether the tool layer makes correct answers possible, not how an independent operator would fare."
+}

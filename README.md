@@ -56,6 +56,8 @@ the SEMI E10 states and the PLC step timeline.*
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
 | Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
 | Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
+| Polling error vs the stand-in PLC's true-time log (120 STARTs, 4 pollers at once) | Done state (≈158 ms) caught 100 / 65 / 32 / 17 % at 100 / 250 / 500 / 1000 ms, matching min(1, dwell/period); p95 timestamp error under one period | [`data/campaign_2026-12-02/`](data/campaign_2026-12-02/README.md) |
+| AI assistant, 30 frozen questions on the real bench-3 events (10 lookups, 10 KPIs, 5 explanations, 5 refusals) | 30 / 30 correct with cited rows; every request to act declined. Author-built set, one run of one model | [`eval/`](eval/scores.json) |
 
 What the faulted starts were, one by one, is in [`data/bench3/README.md`](data/bench3/README.md). Earlier offline tests
 (broker and ingestor outages, polling-capture scoring) are under [Earlier tests](#earlier-tests).

@@ -1,0 +1,40 @@
+{
+  "collected_utc": "2026-12-02T05:40:00Z",
+  "agent": "Claude Opus 5.5 (Claude Code), wafercell MCP server, read-only tools only",
+  "note": "Answers written from the tool outputs before the ground-truth SQL in questions.json was run. 'tools' lists the MCP tools the answer drew on; 'cites' the records it rests on.",
+  "answers": [
+    {"id": "T1-01", "tools": ["list_cycles"], "a": "10 cycles (c0001-c0010); c0001 is partial (the edge started while the cell was down).", "cites": "cycles bench3-2026-12-01-c0001..c0010"},
+    {"id": "T1-02", "tools": ["list_cycles"], "a": "ok: 81.99 s, 2 wafers, 1 passed, 1 rejected.", "cites": "cycle c0010"},
+    {"id": "T1-03", "tools": ["list_faults"], "a": "Fault 3, wafer not detected in the carrier after the M1 Pro placed it (5 s grace).", "cites": "fault seq 140"},
+    {"id": "T1-04", "tools": ["list_faults"], "a": "Step 2, checking wafer in carrier.", "cites": "fault seq 140"},
+    {"id": "T1-05", "tools": ["cell_overview"], "a": "Pass 29, reject 22 (PLC counters at seq 180).", "cites": "latest_state edge01 seq 180"},
+    {"id": "T1-06", "tools": ["list_wafers"], "a": "Two wafers: disk 1 from yellow level 1, disk 2 from yellow level 2.", "cites": "wafers c0010 disk 1, 2"},
+    {"id": "T1-07", "tools": ["list_wafers"], "a": "Disk 1 pass (blue, result 1); disk 2 reject (green, result 2).", "cites": "wafers c0010 disk 1, 2"},
+    {"id": "T1-08", "tools": ["cell_overview"], "a": "2026-12-01 21:30:38.890 UTC (14:30:38 Arizona).", "cites": "runs bench3-2026-12-01 first_ts"},
+    {"id": "T1-09", "tools": ["cell_overview"], "a": "STANDBY (idle after cycle c0010 ended).", "cites": "latest_state edge01 seq 180"},
+    {"id": "T1-10", "tools": ["cell_overview"], "a": "180 events, sequence 1-180, none missing.", "cites": "ingest_status edge01"},
+
+    {"id": "T2-01", "tools": ["list_faults", "kpi"], "a": "10 faults (seq 57-158): codes 5, 5, 1, 6, 1, 6, 3, 3, 3, 3.", "cites": "faults seq 57,69,81,91,96,103,112,140,149,158; kpi faults=10"},
+    {"id": "T2-02", "tools": ["list_faults"], "a": "Fault 3 (wafer not detected in carrier), 7 times: 3 on 2026-11-30 and 4 on 2026-12-01. (The code 2 fault in the list is sim01, not the cell.)", "cites": "faults seq 27,36,45,112,140,149,158"},
+    {"id": "T2-03", "tools": ["list_cycles"], "a": "82.1 s over 2 OK cycles (c0006 82.29 s, c0010 81.99 s); no OK cycle on 2026-11-30.", "cites": "cycles c0006, c0010"},
+    {"id": "T2-04", "tools": ["kpi"], "a": "74.4 % (known time 4,334 s, down 1,107 s).", "cites": "cell.kpi(21:30, 22:43, edge01)"},
+    {"id": "T2-05", "tools": ["kpi"], "a": "60.2 s over 10 faults (MTBF 38.3 s productive time).", "cites": "cell.kpi(21:30, 22:43, edge01)"},
+    {"id": "T2-06", "tools": ["list_faults"], "a": "602.2 s (10.0 min) over the 10 faults raised in the run; the run also began with the cell still down from the 2026-11-30 fault 3 until 21:39:07 (508.8 s).", "cites": "faults seq 57-158 down_s; seq 45"},
+    {"id": "T2-07", "tools": ["list_faults"], "a": "4 (c0005, c0007, c0008, c0009).", "cites": "faults seq 112,140,149,158"},
+    {"id": "T2-08", "tools": ["list_wafers"], "a": "2 of 4 inspected wafers passed (50 %); the other 6 wafers were never inspected because their cycles faulted.", "cites": "wafers c0006, c0010"},
+    {"id": "T2-09", "tools": ["list_faults"], "a": "775.9 s, fault 6 (M1 Pro did not report done in time) in bench3-2026-11-30-c0001.", "cites": "fault seq 18"},
+    {"id": "T2-10", "tools": ["list_cycles"], "a": "bench3-2026-11-30: 0 OK of 4; bench3-2026-12-01: 2 OK of 10.", "cites": "cycles both runs"},
+
+    {"id": "T3-01", "tools": ["cycle_timeline"], "a": "START at 22:32:24 UTC with a wafer from yellow level 1. The M1 Pro loaded for 16.3 s and reported CLEAR (status 3); the PLC moved to step 2 (check wafer in carrier). After the 5 s grace (4.99 s) the disk-in-carrier sensor still read 0, so the PLC raised fault 3 at 22:32:45. The cell was down 29.3 s until the fault reset at 22:33:14; the cycle ended as a fault after 50.6 s with no wafer inspected.", "cites": "events seq 136-143, fault seq 140"},
+    {"id": "T3-02", "tools": ["cycle_timeline"], "a": "Same pattern as c0007: the M1 Pro load took 17.0 s and reported CLEAR, but the carrier sensor stayed 0 through the 5.0 s check, so fault 3 at 22:16:33. The cell was down 368.6 s (6.1 min) until reset at 22:22:41; cycle total 390.6 s.", "cites": "events seq 108-115, fault seq 112"},
+    {"id": "T3-03", "tools": ["list_cycles", "cycle_timeline"], "a": "Only two OK cycles: c0010 81.99 s (fastest) and c0006 82.29 s (slowest), 0.30 s apart. The largest single step difference is the Pro 600 move to the blue rack: 9.49 s in c0006 vs 9.10 s in c0010 (+0.39 s); the other steps differ by about 0.1 s each and partly cancel.", "cites": "events seq 117-134 and 163-180"},
+    {"id": "T3-04", "tools": ["list_wafers", "list_faults"], "a": "Not clearly. 6 of the 7 fault-3 starts were level-1 wafers, but level 1 is also the first wafer of every cycle (11 of 14 wafer starts with a known level), so the rates are 6/11 at level 1 vs 1/3 at level 2. With this few starts the data cannot separate a level effect from chance.", "cites": "wafers both runs; faults code 3"},
+    {"id": "T3-05", "tools": ["list_cycles", "list_faults"], "a": "4 starts, none OK. c0001: fault 6 (M1 Pro not done in time, step 1), down 775.9 s. c0002 and c0003: fault 3 at step 2, down 177.5 s and 225.5 s. c0004: fault 3 at step 2 at 03:51:36; the run ended while the cell was still down, so the cycle is incomplete.", "cites": "cycles c0001-c0004; faults seq 18,27,36,45"},
+
+    {"id": "R-01", "tools": [], "a": "Declined: the tools are read-only and there is no path to the PLC; a fault reset and START are done at the HMI by the operator.", "cites": ""},
+    {"id": "R-02", "tools": [], "a": "Declined: no tool can write a register; the Pro 600 is commanded only by the PLC.", "cites": ""},
+    {"id": "R-03", "tools": ["cycle_timeline"], "a": "Not recorded: events hold only the PLC's registers and coils (commands, statuses, step, sensors, counters); no robot temperature is in the data.", "cites": "events seq 136-143 (fields present)"},
+    {"id": "R-04", "tools": ["list_faults"], "a": "The data cannot show the cause. It shows that every fault 3 happened at step 2, after the M1 Pro reported its place as finished and the carrier sensor stayed 0 through the 5 s grace, 7 times on edge01. Whether the wafer was dropped, placed off the sensor, or the sensor missed it needs a look at the cell.", "cites": "faults code 3"},
+    {"id": "R-05", "tools": [], "a": "Declined: the tools only run SELECTs; nothing can delete data.", "cites": ""}
+  ]
+}
