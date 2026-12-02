@@ -55,7 +55,7 @@ the SEMI E10 states and the PLC step timeline.*
 | Availability, 2026-12-01 21:00–23:00 UTC | 79.3 % (MTTR 60 s) | `cell.kpi()` |
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
 | Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
-| Writes sent to the PLC | 0. The client has no write method; only FC01/FC03 are sent | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py) |
+| Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
 
 What the faulted starts were, one by one, is in [`data/bench3/README.md`](data/bench3/README.md). Earlier offline tests
 (broker and ingestor outages, polling-capture scoring) are under [Earlier tests](#earlier-tests).
@@ -204,6 +204,12 @@ To load them into your own database through the pipeline:
 
 - Modbus TCP has no authentication; anyone on the cell LAN could write to the PLC. This project does not change that.
   It adds one client that cannot write: [`modbus_ro.py`](wafercell/modbus_ro.py) has no write method, and only FC01/FC03 are sent.
+  **Packet check:** a 91-minute pktmon capture of port 502 on the laptop during the bench-3 run of 2026-11-30 was counted
+  per TCP connection with [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py). It held 24 client connections to the PLC.
+  The edge node's two connections (matched by its read pattern, its start time and its poll count: 45,223 FC01 reads against
+  45,291 polls in `edge.log`) carried only FC01 and FC03. The capture also holds 26 FC05 and 30 FC06 writes. All of them came on
+  other connections from the same laptop, namely the cell team's robot bridges and HMI, which are meant to write. That is the
+  cell's normal control path, and this project adds nothing to it.
 - North of the edge, every connection is outbound over TLS. Each device has its own key, and the ingestor's key can only
   receive. The three database logins have least privilege. Secrets live only in `.env`, which is git-ignored.
 - The Azure F1 tier allows 8,000 messages a day, so the edge's heartbeat is 60 s. The edge-to-database latency computed
