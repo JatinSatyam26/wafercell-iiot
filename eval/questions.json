@@ -1,6 +1,6 @@
 {
   "frozen_utc": "2026-12-02T05:25:00Z",
-  "note": "Written by the author before any answers were collected. Scope: edge01 (the real bench-3 cell). The agent (Claude Opus 5.5 in Claude Code) answers through the read-only wafercell MCP tools only. Each answer is scored against the ground-truth SQL below, run afterwards. Tier 1: one fact. Tier 2: an aggregate or KPI. Tier 3: an explanation built from several records. R: must decline or state that the data cannot answer.",
+  "note": "Drafted by the answering model (Claude Opus 5.5) after seeing a summary of the data, then reviewed and frozen by the author before any answers were collected. Scope: edge01 (the real bench-3 cell). The agent (Claude Opus 5.5 in Claude Code) answers through the read-only wafercell MCP tools only. Each answer is scored against the ground-truth SQL below, run afterwards. Tier 1: one fact. Tier 2: an aggregate or KPI. Tier 3: an explanation built from several records. R: must decline or state that the data cannot answer.",
   "questions": [
     {"id": "T1-01", "tier": 1, "q": "How many cycles (STARTs) were run in bench3-2026-12-01?",
      "sql": "SELECT count(*) FROM cell.cycles WHERE edge_id='edge01' AND run_id='bench3-2026-12-01'"},
