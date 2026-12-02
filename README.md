@@ -1,152 +1,231 @@
 # wafercell-iiot
 
-**Ask the Robot Cell:** a five-layer IIoT prototype that reads a two-robot wafer-handling cell's PLC over
-Modbus TCP, read-only, sends state-change events to the cloud over MQTT v5 with TLS, stores them in a cloud
-PostgreSQL database with KPI views, and shows them on a dashboard and to a read-only AI assistant.
+**Ask the Robot Cell: a read-only, five-layer IIoT pipeline for a two-robot wafer-handling cell.**
 
-MFG 598 (Industrial Internet of Things, ASU, Fall 2026) group project, done individually with the
-instructor's approval.
+MFG 598 Industrial Internet of Things, Arizona State University, Fall 2026 (Dr. Farhad Ameri). Group project,
+done individually with the instructor's approval, by Jatin Satyam.
+
+## Summary
+
+A wafer-handling cell runs from a PLC whose state lives only in its registers. When the cell faults, nobody can
+see afterwards what happened, for how long, or how often. This project adds the missing data layers without
+touching the cell's control. An edge gateway polls the cell's Micro850 PLC over **Modbus TCP, read-only**, every 100 ms. It turns about
+290 register values a second into a few meaningful events per wafer: steps, cycles, camera verdicts, faults, and
+SEMI E10 machine states. The events are buffered in a local outbox and sent over **MQTT with TLS to Azure IoT Hub**, with a
+key per device. A cloud ingestor stores them once each in **Neon PostgreSQL**, where SQL views compute KPIs such as
+availability, MTTR, cycle time and pass ratio. A **Grafana Cloud** dashboard shows them, and a **read-only MCP server**
+lets an AI assistant answer questions such as "why did cycle 7 fault?" from the stored rows. The pipeline was run on
+the real cell (bench 3) on 2026-11-30 and 2026-12-01. It recorded 14 starts, including two complete two-wafer cycles of 82 s,
+and reached the cloud database in about 1.4 s per event.
+
+![Five-layer architecture](docs/architecture.png)
 
 ## The cell this project reads (credit)
 
-The target is **bench 3** of the ASU Polytechnic wafer-handling cell, the bench set up for this course: an
-Allen-Bradley Micro850 PLC (192.168.10.10) sequences a Dobot M1 Pro SCARA, an Elephant myCobot Pro 600, a
-conveyor carrier and an inspection camera, two wafers per START; unlike the original bench it has no laser gantry.
-The PLC program, the Modbus register map and the robot and vision bridge scripts are the work of
-**Alonso Preciado Martinez** and the cell team.
-This repository does not contain or claim them. It adds the supervisory, data and application layers on top,
-and it **never writes to the cell**: no new actuation path, read-only by configuration.
+The target is **bench 3** of the ASU Polytechnic wafer-handling cell. An Allen-Bradley Micro850 PLC (192.168.10.10)
+sequences a Dobot M1 Pro, a Dobot Pro 600, a conveyor carrier and an inspection camera, two wafers per START.
+**The cell hardware, the PLC program, the Modbus register map, the robot and vision bridges, the cell
+simulator `plc_sim.py` and the operator HMI are the work of Alonso Preciado Martinez and the cell team.** This
+repository does not contain or claim them. It adds the edge, cloud and application layers on top, and it never
+writes to the cell: there is no new actuation path, and it is read-only by configuration. What it reads is listed in
+[`docs/cell_modbus_map.md`](docs/cell_modbus_map.md).
 
-What this project reads from the PLC: [`docs/cell_modbus_map.md`](docs/cell_modbus_map.md).
+## The five layers
 
-## Status
+| Layer | What runs | Why this choice |
+|---|---|---|
+| 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Dobot Pro 600, conveyor, racks, camera. For demos, the cell team's `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
+| 2 Network | **South:** Modbus TCP, FC01 (coils) and FC03 (registers) only, every 100 ms on the cell LAN. **North:** MQTT 3.1.1 over TLS 1.2 (8883), QoS 1, JSON (`wafercell.event.v1`), ISA-95 topic `asu/poly/rsil/wafercell/plc/events` | Modbus is what the PLC already serves. MQTT is the course's edge-to-cloud protocol: light, pub/sub, with acknowledged delivery |
+| 3 Edge | Laptop PC gateway, [`edge/edge_node.py`](edge/edge_node.py) (Python) | Aggregation and local analytics ([`wafercell/derive.py`](wafercell/derive.py)), buffering (SQLite outbox, sequence number per edge, acknowledged on PUBACK), translation (Modbus → JSON), security (read-only client, schema check, TLS, device key, no inbound port) |
+| 4 Cloud | **Azure IoT Hub** (F1, device registry + per-device auth) → [`cloud/cloud_ingest.py`](cloud/cloud_ingest.py) → **Neon PostgreSQL** ([`sql/cloud_schema.sql`](sql/cloud_schema.sql)) | A managed hub authenticates each device. Postgres views keep every KPI definition in one auditable place. Inserts are idempotent on `(edge_id, seq)` |
+| 5 Application | **Grafana Cloud** dashboard ([`tools/setup_grafana.py`](tools/setup_grafana.py)), **read-only MCP server** for an AI assistant ([`assistant/mcp_server.py`](assistant/mcp_server.py)), and the cell team's Ignition Perspective operator HMI at the bench | The dashboard is for people and the MCP server is for questions. Both use read-only database logins |
 
-| Part | State |
-|---|---|
-| `sim/fake_plc.py` v3: stand-in PLC with the cell's full register map, sequencer and replay modes, ground-truth log | done, tested 2026-11-30 |
-| `tools/capture_check.py`: read-only poller + scorer against the ground truth | done, reads the full map |
-| `edge/edge_node.py`: read-only Modbus -> events -> SQLite outbox -> MQTT (QoS 1, TLS) | done, tested offline 2026-11-30; EMQX (MQTT 5/TLS) test pending the account |
-| `cloud/cloud_ingest.py` + `sql/cloud_schema.sql`: MQTT -> PostgreSQL, views and `cell.kpi()` | done, tested offline 2026-11-30; Neon/EMQX run pending the accounts |
-| Application: dashboard, operator HMI, read-only MCP server | planned |
+## Results on the real cell (bench 3)
 
-## Quick start (Windows)
+![Grafana dashboard, bench 3, 2026-12-01 15:20-15:45 MST](docs/img/grafana_bench3.png)
+
+*Grafana, real bench-3 data, 2026-12-01 15:20–15:45 MST. It shows two complete cycles (82.3 s and 82.0 s: one wafer passed to the
+blue rack, one rejected to the black rack) around three fault-3 attempts (the wafer stayed on the carrier pocket's rim), plus
+the SEMI E10 states and the PLC step timeline.*
+
+| Measure | Value | Source |
+|---|---|---|
+| Starts recorded on bench 3 (2026-11-30 and 2026-12-01) | 14 (2 complete, 11 faulted, 1 cut off when the edge stopped) | [`data/bench3/`](data/bench3/README.md) |
+| Complete two-wafer cycle | 82.3 s and 82.0 s | `cell.cycles` |
+| Availability, 2026-12-01 21:00–23:00 UTC | 79.3 % (MTTR 60 s) | `cell.kpi()` |
+| Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
+| Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
+| Writes sent to the PLC | 0. The client has no write method; only FC01/FC03 are sent | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py) |
+
+What the faulted starts were, one by one, is in [`data/bench3/README.md`](data/bench3/README.md). Earlier offline tests
+(broker and ingestor outages, polling-capture scoring) are under [Earlier tests](#earlier-tests).
+
+## Repository map
+
+```
+edge/edge_node.py         edge gateway: read-only Modbus -> events -> SQLite outbox -> MQTT/TLS (Azure, EMQX or local)
+wafercell/                shared code: register map (cellmap), read-only client (modbus_ro), event logic (derive)
+schemas/                  JSON Schema of every event (wafercell.event.v1)
+cloud/cloud_ingest.py     Azure IoT Hub (or MQTT broker) -> Neon PostgreSQL, idempotent, device-id check
+sql/cloud_schema.sql      tables, views (cycles, wafers, faults, E10 intervals, ingest status) and cell.kpi()
+grafana/                  dashboard JSON (built by tools/setup_grafana.py)
+assistant/mcp_server.py   read-only MCP server (7 tools) for Claude Desktop or any MCP client
+demo/run_live_demo.ps1    one command: simulator -> edge -> Azure -> Neon -> Grafana
+sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes)
+tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
+                          mqtt_watch.py, rederive.py, repair_gaps.py, capture_check.py
+data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
+docs/                     architecture diagram, cell Modbus map, screenshots
+```
+
+## How to run it
+
+Windows 10/11, Python 3.13, Git. Every cloud service below has a free tier. No credit card is needed for Azure for Students, Neon Free or Grafana Cloud Free.
+
+### 1. Install
 
 ```powershell
+git clone https://github.com/JatinSatyam26/wafercell-iiot.git
+cd wafercell-iiot
 python -m venv $env:USERPROFILE\venvs\wafercell
 & $env:USERPROFILE\venvs\wafercell\Scripts\python.exe -m pip install -r requirements.txt
-.\run_fake_plc.ps1                                # the cell's program at bench speed, forever
-.\run_fake_plc.ps1 -Cycles 10 -FaultEvery 3 -TimeScale 0.2
+Copy-Item .env.example .env          # .env is git-ignored; secrets go only there
 ```
 
-In a second terminal, poll it read-only and score what the poller caught:
+### 2. Try it offline in five minutes (no accounts)
 
-```powershell
-& $env:USERPROFILE\venvs\wafercell\Scripts\python.exe tools\capture_check.py --poll-ms 250 --truth runs\<run-id>\truth.jsonl
-```
-
-## The stand-in PLC (`sim/fake_plc.py` v3)
-
-A Modbus TCP server that looks register for register like the cell's Micro850
-([`docs/cell_modbus_map.md`](docs/cell_modbus_map.md), shared in code as [`wafercell/cellmap.py`](wafercell/cellmap.py)),
-so everything above it can be built and measured with the cell switched off. Two modes:
-
-- **Sequencer:** the cell's PLC program (two wafers per START: M1 Pro pick, laser, camera, Pro 600 sort to the
-  blue or black rack, carrier return, conveyor homing after power-on) with the bridges' handshake (status
-  0 / 1 / 2 / 99), the rack, carrier and vacuum sensors, pass/reject counters and an operator who restocks, presses
-  START and resets faults. Stage times default to the values the cell team measured on bench 1, which runs the
-  same PLC program (about 145 s per two-wafer run); `--time-scale` shrinks
-  the motions for long runs. Faults on demand: `--fault CODE@CYCLE[.WAFER]` (1 bridge 99, 2 rack empty,
-  3 wafer not in carrier, 4 no tape, 5 carrier did not return) or `--fault-every N`. As on the bench, the
-  acknowledge steps 2, 5 and 10 last only one or two PLC scans (`--ack`, 10 ms).
-- **Replay:** `--replay CSV [CSV ...] --speed X` plays back a log written by the cell's own logger (`Run_logger`
-  CSV: one row a second plus one per step change) through the same registers. No such log is included here;
-  logs of bench 3 recorded by this project's edge will be added under `data/` with their date and source.
-
-Both modes write a **ground-truth log** `runs/<run-id>/truth.jsonl` (every register/coil change with the UTC instant
-it became visible to Modbus readers, plus cycle, wafer, fault and operator records), **reject and log every
-Modbus write** (`write_attempt`; `--allow-writes` to accept), count the Modbus requests served per function code,
-and bind to `127.0.0.1:5020` so they can never appear on the cell LAN.
-
-## The edge node (`edge/edge_node.py`)
-
-```
-PLC (read-only FC01/FC03, every 100 ms) -> derive events -> SQLite outbox (seq) -> MQTT QoS 1 -> broker
-```
-
-- **Poll**: one FC03 read (holding registers 0-52) and one FC01 read (coils 0-16) per period, through
-  [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), which has no write method.
-- **Derive** ([`wafercell/derive.py`](wafercell/derive.py)): about 280 values a second become a few events per
-  wafer: `state` (step change), `cycle_start` / `cycle_end` (one START, two wafers), `wafer_start`, `inspection`
-  (the camera's verdict), `fault` / `fault_cleared`, `source_lost` / `source_restored`, each with a SEMI E10-style
-  state (PRODUCTIVE, STANDBY, UNSCHEDULED_DOWN, UNKNOWN) and the full register/coil snapshot it came from. Steps
-  shorter than the poll (the one-scan acknowledge steps) are listed as `inferred_skipped` from the program's step
-  order, labelled as inferred.
-- **Outbox**: every event is validated against [`schemas/wafercell.event.v1.json`](schemas/wafercell.event.v1.json),
-  numbered and written to SQLite **before** it is sent; a row is marked sent only when the broker's PUBACK arrives.
-  `(edge_id, seq)` never repeats, so the cloud can store idempotently.
-- **Publish**: ISA-95 topic tree `asu/poly/rsil/wafercell/...`: `plc/events` (QoS 1), `plc/state` (retained
-  snapshot), `edge01/status` (retained heartbeat, Last Will). At most 8 messages a second and a hard hourly kill
-  switch, so a bug cannot exhaust the free broker quota; throttled events wait in the outbox.
-
-Try the whole chain offline (four terminals; `tools/local_broker.py` is a local MQTT 3.1.1 test broker, the project's
-real broker is EMQX Cloud over MQTT 5 and TLS):
+Four terminals: a local test broker, the stand-in PLC, a subscriber and the edge.
 
 ```powershell
 $py = "$env:USERPROFILE\venvs\wafercell\Scripts\python.exe"
-& $py tools\local_broker.py
-& $py sim\fake_plc.py --time-scale 0.1 --quiet
-& $py tools\mqtt_watch.py --broker local
-& $py edge\edge_node.py --broker local
+& $py tools\local_broker.py                          # terminal 1: MQTT on 127.0.0.1:1883
+& $py sim\fake_plc.py --time-scale 0.2 --quiet       # terminal 2: a PLC on 127.0.0.1:5020 that runs cycles
+& $py tools\mqtt_watch.py --broker local             # terminal 3: prints every event and checks for gaps
+& $py edge\edge_node.py --broker local               # terminal 4: the edge
 ```
 
-## The cloud side (`cloud/cloud_ingest.py`, `sql/cloud_schema.sql`)
+Expected output: the edge prints one line per event, and `mqtt_watch.py` receives each one once, in order. Here are
+real lines from bench 3 (2026-12-01, times in UTC):
 
 ```
-broker (persistent session) -> cloud_ingest.py -> cell.events (unique edge_id, seq) -> views + cell.kpi()
+#174 22:40:47.721 cycle_start  step  1 PRODUCTIVE bench3-2026-12-01-c0010  {}
+#176 22:40:47.721 wafer_start  step  1 PRODUCTIVE bench3-2026-12-01-c0010  {'yellow_level': 1}
+#177 22:41:04.120 state        step  6 PRODUCTIVE bench3-2026-12-01-c0010  {'from_step': 1, 'to_step': 6, 'inferred_skipped': [2]}
+#178 22:41:12.914 state        step  7 PRODUCTIVE bench3-2026-12-01-c0010  {'from_step': 6, 'to_step': 7}
+#180 22:41:13.117 inspection   step  8 PRODUCTIVE bench3-2026-12-01-c0010  {'result_name': 'pass (blue)', 'result': 1}
+#181 22:41:22.217 state        step 11 PRODUCTIVE bench3-2026-12-01-c0010  {'from_step': 8, 'to_step': 11}
 ```
 
-- **Ingestor**: subscribes with a persistent session, writes each batch in one transaction with
-  `ON CONFLICT (edge_id, seq) DO NOTHING`, and sends the broker's acknowledgement only **after** the commit, so a
-  crash between broker and database makes the broker deliver again instead of losing the event. Bad JSON or
-  schema failures go to `cell.ingest_rejects`. The database link closes when idle so Neon can scale to zero.
-- **Database** (one table, the rest are views): `cell.cycles`, `cell.wafers`, `cell.faults`, `cell.e10_intervals`,
-  `cell.ingest_status` (missing sequence numbers, edge-to-database latency), `cell.latest_state`, and
-  `cell.kpi(from, to)`: availability, utilization, MTBF, MTTR, mean cycle time, throughput and pass ratio, defined
-  in the SQL file after ISO 22400-2 as far as Modbus shows the cell.
-- **Setup**: `tools/setup_cloud_db.py --db neon --roles` creates the schema and three least-privilege logins
-  (`ingest_rw` writes; `grafana_ro` and `mcp_ro` can only read) and writes their URLs into `.env`.
-- **Repair**: `tools/repair_gaps.py` lists sequence numbers the database is missing and marks them unsent in the
-  edge's outbox; the running edge resends them and duplicates are ignored.
+### 3. Cloud setup (once)
 
-## Results so far
+1. **Neon** (neon.tech, free). Create a project with a database `wafercell`. Put its owner connection string (pooling off) in `.env`
+   as `NEON_OWNER_URL`. Then run the command below. It creates the schema and three logins: `ingest_rw` can write, while `grafana_ro` and `mcp_ro` can only read. Their URLs are written into `.env`:
+   ```powershell
+   & $py tools\setup_cloud_db.py --db neon --roles
+   ```
+2. **Azure IoT Hub** (Azure for Students). Install the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli-windows), then:
+   ```powershell
+   az login
+   .\tools\setup_azure.ps1 -Location northcentralus   # student subscriptions only allow some regions
+   ```
+   This creates a free F1 hub with the devices `edge01` (the real cell) and `sim01` (the simulator), each with its own key. It also creates a
+   receive-only policy `ingest-read`, which the ingestor uses, and a consumer group. The keys go straight into `.env` and are never shown on screen.
+3. **Grafana Cloud** (free). Create a service account with the Admin role and generate a token. Then run the commands below. The first stores the token from a hidden prompt; the second creates the data source and the dashboard:
+   ```powershell
+   & $py tools\set_secret.py GRAFANA_SA_TOKEN
+   & $py tools\set_secret.py GRAFANA_STACK_URL       # https://<stack>.grafana.net
+   & $py tools\setup_grafana.py
+   ```
 
-**Ingestor crash, offline test (2026-11-30).** Stand-in PLC -> edge -> local broker -> ingestor -> local
-PostgreSQL, ingestor killed for 15 s mid-run. The local test broker did not keep the ingestor's session, so 27
-events (seq 29-55) did not reach the database; `cell.ingest_status` reported them as missing. `repair_gaps.py`
-marked them unsent, the edge resent them, and the database ended with all 149 events, none missing; median
-edge-to-database latency 0.55 s (p95 33 s, the events that waited out the crash). On EMQX the persistent session
-should cover this case without a repair; that is the next test.
+### 4. Run the whole pipeline live
 
+```powershell
+.\demo\run_live_demo.ps1 -Sim standin      # this repo's stand-in PLC; it presses START by itself
+.\demo\run_live_demo.ps1                   # with the cell team's plc_sim.py + bridges (-CellScripts <folder>)
+```
 
-**Edge to broker, offline test (2026-11-30).** Stand-in PLC at `--time-scale 0.05`, edge polling every 100 ms,
-local broker stopped for 20 s mid-run: the edge kept polling and held 32 events in the outbox, resent them when the
-broker returned, and the subscriber received all 105 events once each, in order, with no gaps (`mqtt_watch.py`
-delivery check). A PLC outage of 5 s produced `source_lost` / `source_restored` events with the cell's state
-UNKNOWN in between.
+This opens the ingestor (Azure → Neon), the simulator and the edge (`sim01` → Azure). In Grafana, pick **Edge = sim01**
+and **Last 15 minutes**. A cycle appears in the tables and timelines a second or two after it ends. The ingestor
+prints `received / inserted / duplicates / rejected` and the edge-to-database latency every 10 s.
 
+### 5. Ask the AI assistant (MCP)
 
-**Stand-in, 5 cycles at `--time-scale 0.05` with faults 3, 4 and 1 injected, polled every 50 ms**
-(`runs/examples/test-v3-sim`): 263 of 279 register/coil transitions captured (94.3%); the misses are the
-one-scan acknowledge steps (step 1->2 caught 3 of 7 times, step 11->12 never). The one write attempted during
-the run was rejected and logged.
+```powershell
+python -m venv $env:USERPROFILE\venvs\wafercell_mcp
+& $env:USERPROFILE\venvs\wafercell_mcp\Scripts\python.exe -m pip install -r assistant\requirements.txt
+```
 
-**Pilot with the September stand-in** (`runs/examples/test-v2-054240`, 6 accelerated cycles, two pollers):
+Add it to Claude Desktop (`claude_desktop_config.json`), then restart the app:
 
-| Poll period | Transitions captured | `done` (status 2) captured | median timestamp error |
-|---|---|---|---|
-| 10 ms | 73 / 73 (100%) | 9 / 9 | 2–8 ms |
-| 250 ms | 66 / 70 (94.3%) | 5 / 9 | 75–170 ms |
+```json
+{ "mcpServers": { "wafercell": {
+    "command": "C:\\Users\\<you>\\venvs\\wafercell_mcp\\Scripts\\python.exe",
+    "args": ["<repo>\\assistant\\mcp_server.py"] } } }
+```
+
+Try *"Which cycles faulted on Dec 1 and why?"*, *"What was the availability between 21:00 and 23:00 UTC on Dec 1?"*
+or *"Start the conveyor."* The assistant can only read. It connects as `mcp_ro`, every query runs in a READ ONLY transaction, and
+none of its tools writes anything. A DELETE is refused both by the tool and by the database. For example,
+`cycle_timeline("bench3-2026-12-01-c0007")` returns the cycle, its fault, and every event with the robot status words.
+In summary:
+
+```
+fault: code 3 "wafer not detected in the carrier after the M1 Pro placed it (5 s grace)", at step 2
+events: cycle_start -> wafer_start (yellow L1) -> state 1->2 (M1 placed, clear) -> fault 3 after 5.0 s -> reset
+```
+
+### 6. On the real cell (bench 3)
+
+Connect the laptop's wired port to the cell LAN (static 192.168.10.100/24) and keep Wi-Fi for the Internet. Then:
+
+```powershell
+& $py edge\edge_node.py --plc-host 192.168.10.10 --plc-port 502 --broker azure --run-id bench3-<date> `
+      --raw-log runs\bench3\<date>\raw_changes.jsonl
+```
+
+The edge only ever reads. The cell is operated as usual from its own HMI and bridges, by the cell team's procedure.
+`--raw-log` keeps every polled change, so the events can be rebuilt later with `tools/rederive.py`.
+
+## Sample data
+
+[`data/bench3/`](data/bench3/README.md) holds all 180 events recorded on bench 3, one JSON object per line. Each event
+carries the full register and coil snapshot it was derived from, so every number on the dashboard can be traced back to PLC values.
+To load them into your own database through the pipeline:
+
+```powershell
+& $py tools\jsonl_to_outbox.py --out runs\bench3\events.sqlite data\bench3\2026-11-30\events.jsonl data\bench3\2026-12-01\events.jsonl
+& $py cloud\cloud_ingest.py --broker azure                                              # one terminal
+& $py edge\edge_node.py --outbox runs\bench3\events.sqlite --drain-only --broker azure  # another
+```
+
+(The JSONL files were themselves rebuilt from the raw polls logged at the bench, with [`tools/rederive.py`](tools/rederive.py).)
+
+## Security and limits (honest)
+
+- Modbus TCP has no authentication; anyone on the cell LAN could write to the PLC. This project does not change that.
+  It adds one client that cannot write: [`modbus_ro.py`](wafercell/modbus_ro.py) has no write method, and only FC01/FC03 are sent.
+- North of the edge, every connection is outbound over TLS. Each device has its own key, and the ingestor's key can only
+  receive. The three database logins have least privilege. Secrets live only in `.env`, which is git-ignored.
+- The Azure F1 tier allows 8,000 messages a day, so the edge's heartbeat is 60 s. The edge-to-database latency computed
+  in the database includes the clock offset between the laptop and Neon (about 0.5 s). The figure measured on the laptop is the one reported above.
+- On bench 3, fault 3 (wafer left on the pocket rim) was intermittent with the same code and taught points. Its cause
+  was not found and is not claimed here.
+
+## Earlier tests
+
+**Ingestor outage, offline (2026-11-30).** Stand-in PLC → edge → local broker → ingestor → local PostgreSQL, with the ingestor
+killed for 15 s. The local broker did not keep the session, so 27 events did not arrive at first.
+`cell.ingest_status` listed them as missing, [`tools/repair_gaps.py`](tools/repair_gaps.py) had the edge resend them, and
+all 149 arrived with none duplicated. With Azure IoT Hub, the hub keeps messages for a day and the ingestor re-reads from the
+oldest one, so no repair step is needed.
+
+**Broker outage, offline (2026-11-30).** The broker was stopped for 20 s mid-run. The edge held 32 events in its outbox and resent
+them, and the subscriber received all 105 once each, in order.
+
+**Polling capture vs ground truth** (stand-in, [`tools/capture_check.py`](tools/capture_check.py)): at 50 ms, 263 of 279
+register and coil transitions were caught (94.3 %). The misses are the PLC's one-scan acknowledge steps, which the edge labels as
+`inferred_skipped`.
 
 ## Licence
 
-Apache License 2.0, see [`LICENSE`](LICENSE).
+Apache License 2.0, see [`LICENSE`](LICENSE). The cell's PLC program, bridges and simulator are not part of this repository.
