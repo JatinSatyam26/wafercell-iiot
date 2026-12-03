@@ -18,6 +18,8 @@ lets an AI assistant answer questions such as "why did cycle 7 fault?" from the 
 the real cell (bench 3) on 2026-11-30 and 2026-12-01. It recorded 14 starts, including two complete two-wafer cycles of 82 s,
 and reached the cloud database in about 1.4 s per event.
 
+**See it:** [slides](docs/presentation/final_presentation.pdf) · [2-minute demo video](docs/presentation/demo_video.mp4) · [all presentation files](docs/presentation/)
+
 ![Five-layer architecture](docs/architecture.png)
 
 ## The cell this project reads (credit)
@@ -78,6 +80,7 @@ tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, 
                           mqtt_watch.py, rederive.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
 docs/                     architecture diagram, cell Modbus map, screenshots
+docs/presentation/        final slides, demo video, proposal
 ```
 
 ## How to run it
