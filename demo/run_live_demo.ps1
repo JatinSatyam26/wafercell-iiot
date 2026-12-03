@@ -1,7 +1,7 @@
 # Live demo without the bench: a simulated cell drives the whole pipeline.
 #
-#   .\demo\run_live_demo.ps1                    # the cell team's bench-3 simulator (plc_sim.py + 3 bridges)
-#   .\demo\run_live_demo.ps1 -Sim standin       # no cell-team files needed: this repo's sim/fake_plc.py
+#   .\demo\run_live_demo.ps1                    # the cell's own bench-3 simulator (plc_sim.py + 3 bridges)
+#   .\demo\run_live_demo.ps1 -Sim standin       # no cell files needed: this repo's sim/fake_plc.py
 #                                               # (it plays the PLC program, the bridges and the operator)
 #   .\demo\run_live_demo.ps1 -Broker local      # no Azure: a local MQTT test broker instead
 #
@@ -13,7 +13,7 @@
 #   7 edge        edge/edge_node.py --edge-id sim01 read-only Modbus -> outbox -> MQTT/TLS -> Azure IoT Hub
 #                                                   (device sim01 with its own key)
 # Then watch Grafana (Edge = sim01, Last 15 minutes) and ask Claude Desktop (MCP server "wafercell").
-# plc_sim.py and the bridges are the cell team's (Alonso Preciado Martinez); they are not in this repo.
+# The robot bridges are by Alonso Preciado Martinez; plc_sim.py and the vision bridge are by him and Jatin Satyam. They are not in this repo.
 # Close the windows to stop. Nothing here can reach the real cell: everything binds to 127.0.0.1 and
 # the bridges run with --sim.
 param(
@@ -27,7 +27,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $env:USERPROFILE "venvs\wafercell\Scripts\python.exe"      # pipeline venv
-$cell = Join-Path $env:USERPROFILE "venvs\cell_bench3\Scripts\python.exe"  # the cell team's scripts
+$cell = Join-Path $env:USERPROFILE "venvs\cell_bench3\Scripts\python.exe"  # the cell's own scripts
 $need = if ($Sim -eq "cell") { @($py, $cell, (Join-Path $CellScripts "plc_sim.py")) } else { @($py) }
 foreach ($p in $need) {
     if (-not (Test-Path $p)) { Write-Error "missing: $p"; exit 1 }

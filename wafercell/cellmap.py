@@ -3,7 +3,7 @@
 """
 The cell PLC's Modbus map, in one place (see docs/cell_modbus_map.md).
 
-The PLC program and the map are the cell team's (Alonso Preciado Martinez);
+The PLC program and the map are the work of Alonso Preciado Martinez;
 this module only names the addresses so the stand-in PLC, the read-only
 poller and the edge node decode them identically.
 

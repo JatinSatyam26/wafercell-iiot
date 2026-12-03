@@ -35,7 +35,7 @@ from wafercell.config import db_url                     # noqa: E402
 
 RO = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 MAX_ROWS = 200
-FAULT_HELP = {   # the bench-3 PLC program's fault codes (the cell team's program; see docs/cell_modbus_map.md)
+FAULT_HELP = {   # the bench-3 PLC program's fault codes (by Alonso Preciado Martinez; see docs/cell_modbus_map.md)
     1: 'a device bridge reported status 99', 2: 'yellow rack empty when a wafer was needed',
     3: 'wafer not detected in the carrier after the M1 Pro placed it (5 s grace)',
     4: 'vision found no tape', 5: 'carrier did not return to the datum',

@@ -128,7 +128,7 @@ def dashboard():
         barchart(10, 'Faults by code',
                  "SELECT code || ' ' || text AS fault, count(*) AS faults FROM cell.faults "
                  f"WHERE {EDGE} AND $__timeFilter(start_ts) GROUP BY code, text ORDER BY code",
-                 12, 13, 12, 8, 'Fault codes of the PLC program (the cell team\'s)', stacking='none',
+                 12, 13, 12, 8, 'Fault codes of the cell\'s PLC program', stacking='none',
                  colors={'faults': 'red'}, horizontal=True),
         table(11, 'Cycles',
               "SELECT start_ts AS start, cycle_id, result, duration_s AS \"duration (s)\", wafers, passed, rejected "

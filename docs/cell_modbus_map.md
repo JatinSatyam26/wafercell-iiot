@@ -1,7 +1,7 @@
 # What this project reads from the cell's PLC
 
-The cell's Micro850 program, its Modbus register map and the robot, laser and vision bridges are the work of
-**Alonso Preciado Martinez** and the cell team. This page only writes down what the read-only edge decodes; the PLC
+The cell's Micro850 program, its Modbus register map and the robot bridges are the work of
+**Alonso Preciado Martinez**. This page only writes down what the read-only edge decodes; the PLC
 program and the bridges are not in this repository.
 
 **Target bench:** bench 3, the bench set up for this course (MFG 598, Prof. Farhad Ameri). It runs the original
@@ -86,7 +86,7 @@ project measures.
 
 ## Stage times used by the stand-in PLC
 
-Measured by the cell team on **bench 1**, which runs the same PLC program (cell log, 2026-09-24 runs): M1 pick and
+Measured earlier on **bench 1**, which runs the same PLC program (cell log, 2026-09-24 runs): M1 pick and
 place 21 s (level 1) / 30 s (level 2), conveyor to laser 4.8 s, laser 4.9 s, conveyor to pick point 3.8 s, Pro 600
 sort 22 s, carrier return 8.5 s: about 135-150 s per two-wafer run. Bench 3's own times have not been measured yet;
 its robots have their own taught points, so they may differ.

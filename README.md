@@ -26,9 +26,10 @@ and reached the cloud database in about 1.4 s per event.
 
 The target is **bench 3** of the ASU Polytechnic wafer-handling cell. An Allen-Bradley Micro850 PLC (192.168.10.10)
 sequences a Dobot M1 Pro, an Elephant Robotics myCobot Pro 600, a conveyor carrier and an inspection camera, two wafers per START.
-**The cell hardware, the PLC program, the Modbus register map, the robot and vision bridges, the cell
-simulator `plc_sim.py` and the operator HMI are the work of Alonso Preciado Martinez and the cell team.** This
-repository does not contain or claim them. It adds the edge, cloud and application layers on top, and it never
+**The PLC program, with its Modbus register map and handshakes, and the robot bridges are the work of Alonso Preciado
+Martinez. The rest of the cell (hardware setup, vision bridge, cell simulator `plc_sim.py` and operator HMI) was built
+jointly by Alonso Preciado Martinez and Jatin Satyam.** None of these is part of this
+repository. It adds the edge, cloud and application layers on top, by Jatin Satyam, and it never
 writes to the cell: there is no new actuation path, and it is read-only by configuration. What it reads is listed in
 [`docs/cell_modbus_map.md`](docs/cell_modbus_map.md).
 
@@ -36,11 +37,11 @@ writes to the cell: there is no new actuation path, and it is read-only by confi
 
 | Layer | What runs | Why this choice |
 |---|---|---|
-| 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Elephant Robotics myCobot Pro 600, conveyor, racks, camera. For demos, the cell team's `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
+| 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Elephant Robotics myCobot Pro 600, conveyor, racks, camera. For demos, the cell's own `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
 | 2 Network | **South:** Modbus TCP, FC01 (coils) and FC03 (registers) only, every 100 ms on the cell LAN. **North:** MQTT 3.1.1 over TLS 1.2 (8883), QoS 1, JSON (`wafercell.event.v1`), ISA-95 topic `asu/poly/rsil/wafercell/plc/events` | Modbus is what the PLC already serves. MQTT is the course's edge-to-cloud protocol: light, pub/sub, with acknowledged delivery |
 | 3 Edge | Laptop PC gateway, [`edge/edge_node.py`](edge/edge_node.py) (Python) | Aggregation and local analytics ([`wafercell/derive.py`](wafercell/derive.py)), buffering (SQLite outbox, sequence number per edge, acknowledged on PUBACK), translation (Modbus → JSON), security (read-only client, schema check, TLS, device key, no inbound port) |
 | 4 Cloud | **Azure IoT Hub** (F1, device registry + per-device auth) → [`cloud/cloud_ingest.py`](cloud/cloud_ingest.py) → **Neon PostgreSQL** ([`sql/cloud_schema.sql`](sql/cloud_schema.sql)) | A managed hub authenticates each device. Postgres views keep every KPI definition in one auditable place. Inserts are idempotent on `(edge_id, seq)` |
-| 5 Application | **Grafana Cloud** dashboard ([`tools/setup_grafana.py`](tools/setup_grafana.py)), **read-only MCP server** for an AI assistant ([`assistant/mcp_server.py`](assistant/mcp_server.py)), and the cell team's Ignition Perspective operator HMI at the bench | The dashboard is for people and the MCP server is for questions. Both use read-only database logins |
+| 5 Application | **Grafana Cloud** dashboard ([`tools/setup_grafana.py`](tools/setup_grafana.py)), **read-only MCP server** for an AI assistant ([`assistant/mcp_server.py`](assistant/mcp_server.py)), and the cell's own Ignition Perspective operator HMI at the bench | The dashboard is for people and the MCP server is for questions. Both use read-only database logins |
 
 ## Results on the real cell (bench 3)
 
@@ -146,7 +147,7 @@ real lines from bench 3 (2026-12-01, times in UTC):
 
 ```powershell
 .\demo\run_live_demo.ps1 -Sim standin      # this repo's stand-in PLC; it presses START by itself
-.\demo\run_live_demo.ps1                   # with the cell team's plc_sim.py + bridges (-CellScripts <folder>)
+.\demo\run_live_demo.ps1                   # with the cell's own plc_sim.py + bridges (-CellScripts <folder>)
 ```
 
 This opens the ingestor (Azure → Neon), the simulator and the edge (`sim01` → Azure). In Grafana, pick **Edge = sim01**
@@ -188,7 +189,7 @@ Connect the laptop's wired port to the cell LAN (static 192.168.10.100/24) and k
       --raw-log runs\bench3\<date>\raw_changes.jsonl
 ```
 
-The edge only ever reads. The cell is operated as usual from its own HMI and bridges, by the cell team's procedure.
+The edge only ever reads. The cell is operated as usual from its own HMI and bridges, by the cell's normal procedure.
 `--raw-log` keeps every polled change, so the events can be rebuilt later with `tools/rederive.py`.
 
 ## Sample data
@@ -213,7 +214,7 @@ To load them into your own database through the pipeline:
   per TCP connection with [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py). It held 24 client connections to the PLC.
   The edge node's two connections (matched by its read pattern, its start time and its poll count: 45,223 FC01 reads against
   45,291 polls in `edge.log`) carried only FC01 and FC03. The capture also holds 26 FC05 and 30 FC06 writes. All of them came on
-  other connections from the same laptop, namely the cell team's robot bridges and HMI, which are meant to write. That is the
+  other connections from the same laptop, namely the cell's own robot bridges and HMI, which are meant to write. That is the
   cell's normal control path, and this project adds nothing to it.
 - North of the edge, every connection is outbound over TLS. Each device has its own key, and the ingestor's key can only
   receive. The three database logins have least privilege. Secrets live only in `.env`, which is git-ignored.

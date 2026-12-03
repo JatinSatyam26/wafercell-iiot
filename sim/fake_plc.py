@@ -22,8 +22,8 @@ Two ways to drive it:
                   python sim/fake_plc.py --replay <cell_log.csv> --speed 4
 
 Register map: wafercell/cellmap.py and docs/cell_modbus_map.md. The PLC
-program, the map and the bridges are the cell team's (Alonso Preciado
-Martinez); this file imitates their behaviour from the outside.
+program, the map and the robot bridges are the work of Alonso Preciado
+Martinez; this file imitates their behaviour from the outside.
 
 Kept from v2
 ------------

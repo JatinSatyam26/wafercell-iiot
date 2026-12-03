@@ -645,7 +645,7 @@
       "id": 10,
       "type": "barchart",
       "title": "Faults by code",
-      "description": "Fault codes of the PLC program (the cell team's)",
+      "description": "Fault codes of the cell's PLC program",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "wafercell-neon"

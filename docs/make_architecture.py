@@ -66,7 +66,7 @@ def main():
     y = band_y(0) + 0.14
     hb = BAND_H - 0.28
     box(ax, cx, y, 5.0, hb, 'Wafer-handling cell, bench 3 (real)',
-        ['Micro850 PLC: sequencer, 15 fault codes (cell team)', 'Dobot M1 Pro, myCobot Pro 600, conveyor, racks',
+        ['Micro850 PLC: sequencer, 15 fault codes', 'Dobot M1 Pro, myCobot Pro 600, conveyor, racks',
          'camera + Vision AI (tape colour pass / reject)'], edge=MAROON)
     box(ax, cx + 5.25, y, 3.35, hb, 'Simulator (demo)',
         ['plc_sim.py: bench 3 PLC program', 'bridges in --sim: no robots move', '127.0.0.1:5020 only'])
@@ -112,7 +112,7 @@ def main():
     # ---- 5 application
     y = band_y(4) + 0.14
     box(ax, cx, y, 3.4, hb, 'Ignition Perspective HMI',
-        ['operator screen at the bench', '(cell team): START / RESET,', 'Vision AI camera panel'])
+        ['operator screen at the bench', 'START / RESET buttons,', 'Vision AI camera panel'])
     box(ax, cx + 3.65, y, 4.6, hb, 'Grafana Cloud dashboard',
         ['KPI tiles, E10 + PLC-step timelines', 'cycle durations, faults by code', 'read-only login grafana_ro'], edge=MAROON)
     box(ax, cx + 8.5, y, 4.25, hb, 'AI assistant (MCP server)',
@@ -129,15 +129,15 @@ def main():
     arrow(ax, cx + 7.35, band_y(3) + 0.7, cx + 7.6, band_y(3) + 0.7, None)
     arrow(ax, cx + 9.4, top(3), cx + 7.0, bot(4), None, lw=1.8)
     arrow(ax, cx + 10.6, top(3), cx + 10.6, bot(4), 'SQL, read-only logins', lw=1.8)
-    # the cell team's HMI talks to the PLC itself (not part of this pipeline): dashed, in the margin
+    # the cell's own HMI talks to the PLC itself (not part of this pipeline): dashed, in the margin
     hx = cx - 0.09
     ax.plot([cx + 0.3, hx, hx, cx + 0.3], [bot(4) + 0.25, bot(4) + 0.25, top(0) - 0.25, top(0) - 0.25],
             color=GREY, lw=1.2, ls=(0, (4, 3)), zorder=2)
 
     ax.text(W / 2, H - 0.12, 'wafercell-iiot: five-layer IIoT architecture (bench 3)', ha='center', va='top',
             fontsize=15, fontweight='bold', color=INK)
-    ax.text(W - X0, 0.22, 'Dashed: the cell team\'s operator HMI talks to the PLC itself; this project never writes '
-            'to the cell. Cell hardware, PLC program and bridges: Alonso Preciado Martinez and the cell team.',
+    ax.text(W - X0, 0.22, 'Dashed: the cell\'s operator HMI talks to the PLC itself; this project never writes '
+            'to the cell.\nPLC program and robot bridges: Alonso Preciado Martinez. Rest of the cell: Alonso Preciado Martinez and Jatin Satyam.',
             ha='right', va='center', fontsize=8.2, color=GREY)
     out = Path(__file__).resolve().parent / 'architecture.png'
     fig.savefig(out, dpi=150, facecolor='white')

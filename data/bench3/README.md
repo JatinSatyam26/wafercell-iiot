@@ -2,8 +2,8 @@
 
 Events from the real wafer cell, bench 3 (Micro850 PLC at 192.168.10.10), read by `edge/edge_node.py`
 over read-only Modbus TCP (FC01/FC03, 100 ms polling). One JSON event per line, schema
-`schemas/wafercell.event.v1.json`. The PLC program, the robot bridges and the taught points are the
-cell team's (Alonso Preciado Martinez); this project only reads the PLC.
+`schemas/wafercell.event.v1.json`. The PLC program and the robot bridges are the
+work of Alonso Preciado Martinez; this project only reads the PLC.
 
 The files (seq 1-45 and 46-180, one stream for edge01) are rebuilt by `tools/rederive.py` from the raw polls the edge logged at the bench
 (`--raw-log`), using the current `wafercell/derive.py`. The live outbox of these sessions holds the
