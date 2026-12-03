@@ -132,10 +132,25 @@ def list_faults(t_from: str | None = None, t_to: str | None = None, code: int | 
 
 
 @mcp.tool(annotations=RO)
-def kpi(t_from: str, t_to: str, edge_id: str = 'edge01') -> list[dict]:
+def kpi(t_from: str, t_to: str, edge_id: str = 'edge01', ideal_wafer_s: float = 41.0) -> list[dict]:
     """KPIs over a time window: availability, utilization, faults, MTBF/MTTR, cycles ok/faulted, mean cycle time,
-    pass/reject counts, pass ratio, wafers per hour. Computed in the database by cell.kpi() from SEMI E10-style states."""
-    return query('SELECT * FROM cell.kpi(%s, %s, %s)', (t_from, t_to, edge_id))
+    pass/reject counts, pass ratio, wafers per hour, and OEE (ISO 22400-2: oee_availability x performance x
+    quality). ideal_wafer_s is the ideal time per wafer used for performance (default 41.0 s: half of the
+    fastest complete two-wafer cycle measured on bench 3); say which value you used. Computed in the database
+    by cell.kpi() from SEMI E10-style states."""
+    return query('SELECT * FROM cell.kpi(%s::timestamptz, %s::timestamptz, %s, %s::numeric)', (t_from, t_to, edge_id, ideal_wafer_s))
+
+
+@mcp.tool(annotations=RO)
+def fault_pareto(t_from: str, t_to: str, edge_id: str = 'edge01', ideal_wafer_s: float = 41.0) -> list[dict]:
+    """Downtime per fault code over a window, largest first: count, downtime (fault to reset, observed time
+    only), share and cumulative share of all downtime, mean downtime, and wafers lost at the ideal rate (an
+    estimate: downtime / ideal_wafer_s). Answers "which fault should be fixed first?". It shows how much time
+    each fault cost, not why it happened."""
+    rows = query('SELECT * FROM cell.fault_pareto(%s::timestamptz, %s::timestamptz, %s, %s::numeric)', (t_from, t_to, edge_id, ideal_wafer_s))
+    for r in rows:
+        r['meaning'] = FAULT_HELP.get(r['code'])
+    return rows
 
 
 @mcp.tool(annotations=RO)
@@ -152,7 +167,8 @@ SELECT_ONLY = re.compile(r'^\s*(select|with)\b', re.I)
 def run_select(sql: str) -> list[dict]:
     """One read-only SELECT (or WITH ... SELECT) on schema cell, for questions the other tools do not cover.
     Tables/views: cell.events, cell.cycles, cell.wafers, cell.faults, cell.e10_intervals, cell.latest_state,
-    cell.ingest_status, cell.edge_status; function cell.kpi(from, to, edge). At most 200 rows."""
+    cell.ingest_status, cell.edge_status; functions cell.kpi(from, to, edge, ideal_wafer_s) and
+    cell.fault_pareto(from, to, edge, ideal_wafer_s). At most 200 rows."""
     s = sql.strip().rstrip(';')
     if not SELECT_ONLY.match(s) or ';' in s:
         return [{'error': 'only a single SELECT or WITH statement is accepted'}]

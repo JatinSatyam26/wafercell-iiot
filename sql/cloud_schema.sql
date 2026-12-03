@@ -13,7 +13,8 @@
 --   cell.e10_intervals   SEMI E10-style state intervals (PRODUCTIVE / STANDBY / UNSCHEDULED_DOWN / UNKNOWN)
 --   cell.ingest_status   delivery check per edge: events, seq range, missing seqs, edge->cloud latency
 --   cell.latest_state    the newest event per edge
---   cell.kpi(from, to)   availability, utilization, MTBF, MTTR, cycle time, throughput, pass ratio
+--   cell.kpi(from, to)   availability, utilization, MTBF, MTTR, cycle time, throughput, pass ratio, OEE
+--   cell.fault_pareto(from, to)  downtime per fault code, largest first
 
 CREATE SCHEMA IF NOT EXISTS cell;
 
@@ -93,24 +94,73 @@ LEFT JOIN LATERAL (
     ORDER BY i.seq LIMIT 1) i ON true
 WHERE w.kind = 'wafer_start';
 
-CREATE OR REPLACE VIEW cell.faults AS
-SELECT f.edge_id, f.run_id, f.cycle_id, f.disk, f.seq,
-       (f.data->>'code')::int                 AS code,
+-- One row per fault. Downtime counts only time the edge actually observed.
+--   * A fault's reset is looked for in the same run (one edge session).
+--   * A fault not reset when the edge stopped may still be active when the edge starts again (the PLC keeps
+--     it latched). If the next run starts with the same fault code active and then resets it, that reset
+--     belongs to the earlier fault: one fault, spans_edge_restart = true, down_s = observed time before the
+--     stop + observed time after the start (the unobserved gap is not counted).
+--   * A fault already active at an edge start with no such earlier fault is listed from the edge's start
+--     (active_at_edge_start = true).
+--   * A fault never reset while observed: cleared = false, down_s up to the edge's last event of that run.
+DROP VIEW IF EXISTS cell.faults CASCADE;
+CREATE VIEW cell.faults AS
+WITH runs AS (
+    SELECT edge_id, run_id, max(ts_edge) AS last_ts,
+           lead(run_id) OVER (PARTITION BY edge_id ORDER BY min(seq)) AS next_run
+    FROM cell.events GROUP BY edge_id, run_id
+), raised AS (
+    SELECT f.edge_id, f.run_id, f.cycle_id, f.disk, f.seq, f.data, f.step_name, f.ts_edge, f.regs, f.coils,
+           (f.data->>'code')::int AS code, c.seq AS c_seq, c.ts_edge AS c_ts, (c.data->>'down_s')::numeric AS c_down,
+           r.last_ts, r.next_run
+    FROM cell.events f
+    JOIN runs r ON r.edge_id = f.edge_id AND r.run_id = f.run_id
+    LEFT JOIN LATERAL (
+        SELECT * FROM cell.events c
+        WHERE c.kind = 'fault_cleared' AND c.edge_id = f.edge_id AND c.run_id = f.run_id AND c.seq > f.seq
+        ORDER BY c.seq LIMIT 1) c ON true
+    WHERE f.kind = 'fault'
+), at_start AS (
+    SELECT c.edge_id, c.run_id, c.cycle_id, c.disk, c.seq, c.ts_edge, (c.data->>'code')::int AS code,
+           COALESCE((c.data->>'down_s')::numeric, EXTRACT(EPOCH FROM c.ts_edge - s.ts_edge)::numeric) AS down_obs,
+           s.seq AS s_seq, s.ts_edge AS s_ts, s.step AS s_step, s.step_name AS s_step_name, s.regs AS s_regs,
+           s.coils AS s_coils
+    FROM cell.events c
+    JOIN LATERAL (
+        SELECT * FROM cell.events s
+        WHERE s.kind = 'edge_start' AND s.edge_id = c.edge_id AND s.run_id = c.run_id AND s.seq < c.seq
+        ORDER BY s.seq DESC LIMIT 1) s ON true
+    WHERE c.kind = 'fault_cleared'
+      AND NOT EXISTS (SELECT 1 FROM cell.events f
+                      WHERE f.kind = 'fault' AND f.edge_id = c.edge_id AND f.run_id = c.run_id
+                        AND f.seq > s.seq AND f.seq < c.seq)
+)
+SELECT f.edge_id, f.run_id, f.cycle_id, f.disk, f.seq, f.code,
        f.data->>'text'                        AS text,
        f.data->>'station'                     AS station,
        (f.data->>'at_step')::int              AS at_step,
        f.step_name                            AS at_step_name,
        f.ts_edge                              AS start_ts,
-       c.ts_edge                              AS cleared_ts,
-       COALESCE((c.data->>'down_s')::numeric,
-                EXTRACT(EPOCH FROM c.ts_edge - f.ts_edge)::numeric) AS down_s,
-       f.regs, f.coils
-FROM cell.events f
+       COALESCE(f.c_ts, k.ts_edge)            AS cleared_ts,
+       COALESCE(f.c_down, EXTRACT(EPOCH FROM f.c_ts - f.ts_edge)::numeric,
+                EXTRACT(EPOCH FROM f.last_ts - f.ts_edge)::numeric + COALESCE(k.down_obs, 0)) AS down_s,
+       f.regs, f.coils,
+       (f.c_seq IS NOT NULL OR k.seq IS NOT NULL) AS cleared,
+       false                                  AS active_at_edge_start,
+       (f.c_seq IS NULL AND k.seq IS NOT NULL) AS spans_edge_restart
+FROM raised f
 LEFT JOIN LATERAL (
-    SELECT * FROM cell.events c
-    WHERE c.kind = 'fault_cleared' AND c.edge_id = f.edge_id AND c.seq > f.seq
-    ORDER BY c.seq LIMIT 1) c ON true
-WHERE f.kind = 'fault';
+    SELECT * FROM at_start a
+    WHERE f.c_seq IS NULL AND a.edge_id = f.edge_id AND a.run_id = f.next_run AND a.code = f.code
+    ORDER BY a.seq LIMIT 1) k ON true
+UNION ALL
+SELECT a.edge_id, a.run_id, a.cycle_id, a.disk, a.s_seq, a.code,
+       (SELECT t.data->>'text' FROM cell.events t WHERE t.kind = 'fault' AND (t.data->>'code')::int = a.code LIMIT 1),
+       NULL::text, a.s_step, a.s_step_name, a.s_ts, a.ts_edge, a.down_obs, a.s_regs, a.s_coils,
+       true, true, false
+FROM at_start a
+WHERE NOT EXISTS (SELECT 1 FROM raised f
+                  WHERE f.c_seq IS NULL AND f.edge_id = a.edge_id AND f.next_run = a.run_id AND f.code = a.code);
 
 -- Each event's e10 state holds until the edge's next event. The newest event holds until now if the edge
 -- is online (retained status), else until its last heartbeat. Across an edge restart (new run_id) no claim
@@ -149,19 +199,32 @@ ORDER BY edge_id, seq DESC;
 
 -- KPIs over a time window. Definitions follow ISO 22400-2 as far as Modbus shows the cell:
 --   known_s       time in PRODUCTIVE + STANDBY + UNSCHEDULED_DOWN (UNKNOWN = PLC not answering, excluded)
---   availability  (known_s - down_s) / known_s       share of the time the cell was not faulted
+--   availability  (known_s - down_s) / known_s       share of the time the cell was not faulted (idle counts as available)
 --   utilization   productive_s / known_s             share of the time a cycle was running
 --   mtbf_s        productive_s / faults              mean running time between faults
---   mttr_s        mean time from fault to fault reset
+--   mttr_s        mean time from fault to reset, over faults the edge saw both start and reset
 --   pass_ratio    passed / (passed + rejected)       camera verdicts (no-tape wafers are faults)
-CREATE OR REPLACE FUNCTION cell.kpi(p_from timestamptz, p_to timestamptz, p_edge text DEFAULT 'edge01')
+-- OEE index (ISO 22400-2: availability x effectiveness x quality ratio), with
+--   planned busy time = PRODUCTIVE + UNSCHEDULED_DOWN (STANDBY = nobody asked for wafers: not planned time)
+--   oee_availability  productive_s / (productive_s + down_s)
+--   performance       p_ideal_wafer_s x wafers_produced / productive_s   (not capped: > 1 means the ideal is too slow)
+--   quality           wafers_passed / wafers_produced                    (produced = the camera gave a verdict)
+--   oee               oee_availability x performance x quality
+-- p_ideal_wafer_s defaults to 41.0 s: half of the fastest complete two-wafer cycle measured on bench 3 (82.0 s,
+-- 2026-12-01). It is a parameter, not a measurement of the cell's design rate.
+DROP FUNCTION IF EXISTS cell.kpi(timestamptz, timestamptz, text);
+DROP FUNCTION IF EXISTS cell.kpi(timestamptz, timestamptz, text, numeric);
+CREATE FUNCTION cell.kpi(p_from timestamptz, p_to timestamptz, p_edge text DEFAULT 'edge01',
+                         p_ideal_wafer_s numeric DEFAULT 41.0)
 RETURNS TABLE (t_from timestamptz, t_to timestamptz,
                productive_s numeric, standby_s numeric, down_s numeric, unknown_s numeric, known_s numeric,
                availability numeric, utilization numeric,
                faults bigint, mtbf_s numeric, mttr_s numeric,
                cycles_ok bigint, cycles_faulted bigint, mean_cycle_s numeric,
                wafers_passed bigint, wafers_rejected bigint, wafers_no_tape bigint,
-               pass_ratio numeric, wafers_per_hour numeric)
+               pass_ratio numeric, wafers_per_hour numeric,
+               wafers_produced bigint, ideal_wafer_s numeric,
+               oee_availability numeric, performance numeric, quality numeric, oee numeric)
 LANGUAGE sql STABLE AS $$
 WITH iv AS (
     SELECT i.e10, GREATEST(i.start_ts, p_from) AS s, LEAST(i.end_ts, p_to) AS e
@@ -174,7 +237,8 @@ WITH iv AS (
            COALESCE(SUM(EXTRACT(EPOCH FROM e - s)) FILTER (WHERE e10 = 'UNKNOWN'), 0)::numeric          AS unkn
     FROM iv WHERE e > s
 ), f AS (
-    SELECT count(*) AS n, avg(down_s) AS mttr FROM cell.faults
+    SELECT count(*) AS n, avg(down_s) FILTER (WHERE cleared AND NOT active_at_edge_start AND NOT spans_edge_restart) AS mttr
+    FROM cell.faults  -- MTTR: only faults seen from start to reset without a gap
     WHERE edge_id = p_edge AND start_ts >= p_from AND start_ts < p_to
 ), c AS (
     SELECT count(*) FILTER (WHERE result = 'ok')    AS ok,
@@ -187,6 +251,12 @@ WITH iv AS (
            count(*) FILTER (WHERE vision_result = 2) AS rejected,
            count(*) FILTER (WHERE vision_result = 3) AS no_tape
     FROM cell.wafers WHERE edge_id = p_edge AND inspected_ts >= p_from AND inspected_ts < p_to
+), o AS (
+    SELECT CASE WHEN t.prod + t.down > 0 THEN t.prod / (t.prod + t.down) END                          AS a,
+           CASE WHEN t.prod > 0 THEN p_ideal_wafer_s * (w.passed + w.rejected + w.no_tape) / t.prod END  AS p,
+           CASE WHEN w.passed + w.rejected + w.no_tape > 0
+                THEN w.passed::numeric / (w.passed + w.rejected + w.no_tape) END                       AS q
+    FROM t, w
 )
 SELECT p_from, p_to,
        round(t.prod, 1), round(t.stby, 1), round(t.down, 1), round(t.unkn, 1),
@@ -200,6 +270,41 @@ SELECT p_from, p_to,
        w.passed, w.rejected, w.no_tape,
        CASE WHEN w.passed + w.rejected > 0 THEN round(w.passed::numeric / (w.passed + w.rejected), 4) END,
        CASE WHEN t.prod + t.stby + t.down > 0
-            THEN round((w.passed + w.rejected) * 3600.0 / (t.prod + t.stby + t.down), 1) END
-FROM t, f, c, w;
+            THEN round((w.passed + w.rejected) * 3600.0 / (t.prod + t.stby + t.down), 1) END,
+       w.passed + w.rejected + w.no_tape, p_ideal_wafer_s,
+       round(o.a, 4), round(o.p, 4), round(o.q, 4), round(o.a * o.p * o.q, 4)
+FROM t, f, c, w, o;
+$$;
+
+-- Downtime Pareto: which fault codes cost the most time in a window, largest first.
+--   down_s    time from each fault to its reset (cell.faults), cut at the end of the window.
+--             It includes the time people needed to notice, fix and reset: that is what the line lost.
+--   share     this code's down_s / all down_s;  cumulative_share  running total, largest first
+--   wafers_lost_at_ideal_rate  down_s / p_ideal_wafer_s: wafers the cell could have made in that time at the
+--             ideal rate (an estimate from a parameter, not a count)
+DROP FUNCTION IF EXISTS cell.fault_pareto(timestamptz, timestamptz, text, numeric);
+CREATE FUNCTION cell.fault_pareto(p_from timestamptz, p_to timestamptz, p_edge text DEFAULT 'edge01',
+                                  p_ideal_wafer_s numeric DEFAULT 41.0)
+RETURNS TABLE (code int, text text, faults bigint, down_s numeric, share numeric, cumulative_share numeric,
+               mean_down_s numeric, wafers_lost_at_ideal_rate numeric)
+LANGUAGE sql STABLE AS $$
+WITH d AS (
+    SELECT f.code, max(f.text) AS text, count(*) AS n,
+           SUM(EXTRACT(EPOCH FROM LEAST(f.start_ts + f.down_s * interval '1 second', p_to) - f.start_ts))::numeric
+               AS down
+    FROM cell.faults f
+    WHERE f.edge_id = p_edge AND f.start_ts >= p_from AND f.start_ts < p_to
+    GROUP BY f.code
+), r AS (
+    SELECT d.*, SUM(d.down) OVER () AS total,
+           SUM(d.down) OVER (ORDER BY d.down DESC, d.code ROWS UNBOUNDED PRECEDING) AS running
+    FROM d
+)
+SELECT r.code, r.text, r.n, round(r.down, 1),
+       CASE WHEN r.total > 0 THEN round(r.down / r.total, 4) END,
+       CASE WHEN r.total > 0 THEN round(r.running / r.total, 4) END,
+       round(r.down / r.n, 1),
+       round(r.down / p_ideal_wafer_s, 1)
+FROM r
+ORDER BY r.down DESC, r.code;
 $$;

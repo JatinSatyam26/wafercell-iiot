@@ -54,7 +54,12 @@ def main():
         server = conn.execute('SELECT current_database(), current_user, version()').fetchone()
         print(f'connected: database {server[0]} as {server[1]}; {server[2].split(",")[0]}')
         conn.execute(ddl)
-        print('schema cell: tables, views and cell.kpi() created/updated')
+        print('schema cell: tables, views, cell.kpi() and cell.fault_pareto() created/updated')
+        for role, (_key, mode) in ROLES.items():         # functions are recreated: re-grant to existing readers
+            if mode == 'read' and conn.execute('SELECT 1 FROM pg_roles WHERE rolname = %s', (role,)).fetchone():
+                r = sql.Identifier(role)
+                conn.execute(sql.SQL('GRANT SELECT ON ALL TABLES IN SCHEMA cell TO {}').format(r))
+                conn.execute(sql.SQL('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cell TO {}').format(r))
         if a.roles:
             updates = {}
             for role, (key, mode) in ROLES.items():
@@ -71,8 +76,7 @@ def main():
                     conn.execute(sql.SQL('GRANT USAGE ON ALL SEQUENCES IN SCHEMA cell TO {}').format(r))
                 else:
                     conn.execute(sql.SQL('GRANT SELECT ON ALL TABLES IN SCHEMA cell TO {}').format(r))
-                    conn.execute(sql.SQL('GRANT EXECUTE ON FUNCTION cell.kpi(timestamptz, timestamptz, text) TO {}')
-                                 .format(r))
+                    conn.execute(sql.SQL('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA cell TO {}').format(r))
                     conn.execute(sql.SQL('ALTER DEFAULT PRIVILEGES IN SCHEMA cell GRANT SELECT ON TABLES TO {}')
                                  .format(r))
                     conn.execute(sql.SQL('ALTER ROLE {} SET default_transaction_read_only = on').format(r))

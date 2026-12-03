@@ -1,5 +1,7 @@
 # wafercell-iiot
 
+[![tests](https://github.com/JatinSatyam26/wafercell-iiot/actions/workflows/tests.yml/badge.svg)](https://github.com/JatinSatyam26/wafercell-iiot/actions/workflows/tests.yml)
+
 **Ask the Robot Cell: a read-only, five-layer IIoT pipeline for a two-robot wafer-handling cell.**
 
 MFG 598 Industrial Internet of Things, Arizona State University, Fall 2026 (Dr. Farhad Ameri). Group project,
@@ -56,13 +58,16 @@ the SEMI E10 states and the PLC step timeline.*
 | Starts recorded on bench 3 (2026-11-30 and 2026-12-01) | 14 (2 complete, 11 faulted, 1 cut off when the edge stopped) | [`data/bench3/`](data/bench3/README.md) |
 | Complete two-wafer cycle | 82.3 s and 82.0 s | `cell.cycles` |
 | Availability, 2026-12-01 21:30–22:43 UTC | 74.4 % (MTTR 60.2 s) | `cell.kpi()` |
+| OEE, same window (ISO 22400-2: availability × performance × quality) | 5.5 % = 25.7 % × 42.8 % × 50.0 %. A test session, not production: the bench mostly waited for people between starts, and half the wafers carried the reject tape on purpose | `cell.kpi()`, ideal 41.0 s per wafer (half the fastest measured complete cycle) |
+| Downtime by fault code, both bench days | Fault 3 (wafer not detected in the carrier): 7 faults, 1,389 s, **61 %** of all downtime (≈ 34 wafers at the ideal rate). Fault 6: 36 %. Faults 1 and 5: 3 % | `cell.fault_pareto()` |
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
 | Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
 | Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
 | Polling error vs the stand-in PLC's true-time log (120 STARTs, 4 pollers at once) | Done state (≈158 ms) caught 100 / 65 / 32 / 17 % at 100 / 250 / 500 / 1000 ms, matching min(1, dwell/period); p95 timestamp error under one period | [`data/campaign_2026-12-02/`](data/campaign_2026-12-02/README.md) |
 | AI assistant, 30 frozen questions on the real bench-3 events (10 lookups, 10 KPIs, 5 explanations, 5 refusals) | 30 / 30 correct with cited rows; every request to act declined. Questions drafted by the model and frozen by the author; one run of one model | [`eval/`](eval/scores.json) |
 
-What the faulted starts were, one by one, is in [`data/bench3/README.md`](data/bench3/README.md). Earlier offline tests
+What the faulted starts were, one by one, is in [`data/bench3/README.md`](data/bench3/README.md). What is tested
+automatically, and what is not claimed, is in [`docs/VALIDATION.md`](docs/VALIDATION.md). Earlier offline tests
 (broker and ingestor outages, polling-capture scoring) are under [Earlier tests](#earlier-tests).
 
 ## Repository map
@@ -72,15 +77,17 @@ edge/edge_node.py         edge gateway: read-only Modbus -> events -> SQLite out
 wafercell/                shared code: register map (cellmap), read-only client (modbus_ro), event logic (derive)
 schemas/                  JSON Schema of every event (wafercell.event.v1)
 cloud/cloud_ingest.py     Azure IoT Hub (or MQTT broker) -> Neon PostgreSQL, idempotent, device-id check
-sql/cloud_schema.sql      tables, views (cycles, wafers, faults, E10 intervals, ingest status) and cell.kpi()
+sql/cloud_schema.sql      tables, views (cycles, wafers, faults, E10 intervals, ingest status), cell.kpi() (incl. OEE)
+                          and cell.fault_pareto()
 grafana/                  dashboard JSON (built by tools/setup_grafana.py)
-assistant/mcp_server.py   read-only MCP server (7 tools) for Claude Desktop or any MCP client
+assistant/mcp_server.py   read-only MCP server (8 tools) for Claude Desktop or any MCP client
 demo/run_live_demo.ps1    one command: simulator -> edge -> Azure -> Neon -> Grafana
 sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes)
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
                           mqtt_watch.py, rederive.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
-docs/                     architecture diagram, cell Modbus map, screenshots
+tests/                    33 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested)
 docs/presentation/        final slides, demo video, proposal
 ```
 

@@ -107,7 +107,7 @@ def main():
         ['receive-only key, consumer group', 'schema + device-id check', 'insert ON CONFLICT (edge_id, seq)'])
     box(ax, cx + 7.6, y, 5.15, hb, 'Neon PostgreSQL (cloud database)',
         ['cell.events: every event + raw register snapshot', 'views: cycles, wafers, faults, E10 intervals',
-         'cell.kpi(): availability, MTTR, mean cycle, pass ratio'], edge=MAROON)
+         'cell.kpi(): availability, MTTR, OEE; cell.fault_pareto()'], edge=MAROON)
 
     # ---- 5 application
     y = band_y(4) + 0.14
@@ -116,7 +116,7 @@ def main():
     box(ax, cx + 3.65, y, 4.6, hb, 'Grafana Cloud dashboard',
         ['KPI tiles, E10 + PLC-step timelines', 'cycle durations, faults by code', 'read-only login grafana_ro'], edge=MAROON)
     box(ax, cx + 8.5, y, 4.25, hb, 'AI assistant (MCP server)',
-        ['"why did cycle 7 fault?" -> cited rows', '7 read-only tools, login mcp_ro', 'no tool can write or actuate'],
+        ['"why did cycle 7 fault?" -> cited rows', '8 read-only tools, login mcp_ro', 'no tool can write or actuate'],
         edge=MAROON)
 
     # ---- data flow (up through the layers)
