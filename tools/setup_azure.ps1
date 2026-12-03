@@ -8,14 +8,21 @@
 #   device identities edge01 (the real cell) and sim01 (the simulator), each with its own SAS key
 #   shared access policy ingest-read (ServiceConnect only: read device-to-cloud messages, nothing else)
 #   consumer group ingest on the hub's built-in Event Hub-compatible endpoint
-# and writes AZURE_IOTHUB_HOST, AZURE_DEVICE_KEY_<DEVICE>, AZURE_EH_CONN, AZURE_EH_CONSUMER_GROUP into .env.
+#   wafer images: storage account wafercellimgNNNN (private, no public blob access, TLS 1.2+) with the private
+#   container wafer-images, linked to the hub's file upload (devices get 1-hour upload links through their own
+#   identity, so the edge holds no storage credential), and a READ-ONLY container link for the dashboard and
+#   the AI assistant (valid until -ReadExpiry)
+# and writes AZURE_IOTHUB_HOST, AZURE_DEVICE_KEY_<DEVICE>, AZURE_EH_CONN, AZURE_EH_CONSUMER_GROUP,
+# AZURE_IMG_BASE and AZURE_IMG_READ_SAS into .env.
 # The hub's owner key is never used or stored.
 # Student subscriptions only allow some regions: az policy assignment list shows them.
 param(
     [string]$Location = "northcentralus",
     [string]$Group = "rg-wafercell",
     [string]$Hub = "",
-    [string[]]$Devices = @("edge01", "sim01")
+    [string[]]$Devices = @("edge01", "sim01"),
+    [string]$Storage = "",
+    [string]$ReadExpiry = "2027-12-31T00:00Z"
 )
 $ErrorActionPreference = "Stop"
 $az = (Get-Command az -ErrorAction SilentlyContinue).Source
@@ -50,7 +57,27 @@ foreach ($d in $Devices) {
 }
 $vals["AZURE_EH_CONN"] = & $az iot hub connection-string show -n $Hub --policy-name ingest-read --eh `
     --query connectionString -o tsv --only-show-errors
+
+# wafer images: private Blob container, linked to the hub's file upload
+& $az provider register --namespace Microsoft.Storage --wait --only-show-errors
+if (-not $Storage) {
+    $Storage = & $az storage account list -g $Group --query "[?starts_with(name, 'wafercellimg')] | [0].name" -o tsv --only-show-errors
+    if (-not $Storage) { $Storage = "wafercellimg" + (Get-Random -Minimum 1000 -Maximum 9999) }
+}
+if (-not (& $az storage account show -n $Storage -g $Group --query name -o tsv --only-show-errors 2>$null)) {
+    & $az storage account create -n $Storage -g $Group -l $Location --sku Standard_LRS --kind StorageV2 `
+        --min-tls-version TLS1_2 --allow-blob-public-access false --https-only true -o none --only-show-errors
+}
+$conn = & $az storage account show-connection-string -n $Storage -g $Group --query connectionString -o tsv --only-show-errors
+& $az storage container create -n wafer-images --public-access off --connection-string $conn -o none --only-show-errors
+& $az iot hub update -n $Hub --fileupload-storage-connectionstring $conn --fileupload-storage-container-name wafer-images `
+    --fileupload-sas-ttl 1 --fileupload-notifications true -o none --only-show-errors
+$vals["AZURE_IMG_BASE"] = "https://$Storage.blob.core.windows.net/wafer-images"
+$vals["AZURE_IMG_READ_SAS"] = & $az storage container generate-sas --name wafer-images --permissions r `
+    --expiry $ReadExpiry --https-only --connection-string $conn -o tsv --only-show-errors
+$conn = $null
 $env:WAFERCELL_SET = ($vals | ConvertTo-Json -Compress)
 & $py -c "import json, os, sys; sys.path.insert(0, r'$repo'); from wafercell.config import set_env; v = json.loads(os.environ['WAFERCELL_SET']); set_env(v); print('written to .env:', ', '.join(sorted(v)))"
 Remove-Item Env:WAFERCELL_SET
 Write-Host "IoT Hub $Hub ready: devices $($Devices -join ', '); ingest-read policy; consumer group ingest."
+Write-Host "Images: private container wafer-images in $Storage, linked to the hub file upload; read-only link until $ReadExpiry."

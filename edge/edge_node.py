@@ -404,6 +404,11 @@ def parse():
     ap.add_argument('--quiet', action='store_true', help='no per-event console lines')
     ap.add_argument('--drain-only', action='store_true',
                     help='no PLC polling: publish what the outbox holds (e.g. a rebuilt outbox), stop when all is acked')
+    ap.add_argument('--camera-url', help='wafer images: the snapshot URL of the inspection camera, e.g. '
+                                         'http://127.0.0.1:8080/snapshot.jpg (see edge/image_capture.py)')
+    ap.add_argument('--image-model', help='ONNX tape classifier run on each wafer image at the edge')
+    ap.add_argument('--image-dir', default=None, help='default runs/images/<edge-id>')
+    ap.add_argument('--no-upload', action='store_true', help='keep images local (no Azure Blob upload)')
     a = ap.parse_args()
 
     env = load_env(a.env)
@@ -446,6 +451,37 @@ def parse():
     return a
 
 
+def setup_images(a, deriver, outbox, topic, stats):
+    """Wafer images (edge/image_capture.py): capture, edge AI, outbox event, Azure Blob upload via IoT Hub."""
+    from edge.image_capture import ImageCapture, IoTHubFileUpload, UploadQueue
+    out = Path(a.image_dir or ROOT / 'runs' / 'images' / a.edge_id)
+    model = None
+    if a.image_model:
+        from wafercell.tape_model import TapeModel
+        model = TapeModel(a.image_model)
+        print(f'[image] edge AI: {model.path.name} (sha256 {model.sha256[:12]})', flush=True)
+    uploads, prefix = None, None
+    if a.broker == 'azure' and not a.no_upload:
+        key = load_env(a.env).get(f'AZURE_DEVICE_KEY_{a.edge_id.upper()}')
+        up = IoTHubFileUpload(a.broker_host, a.edge_id,
+                              lambda: azure_sas(a.broker_host, a.edge_id, key, ttl_s=3600))
+        uploads, prefix = UploadQueue(Path(a.outbox).with_name('image_uploads.sqlite'), up), a.edge_id
+        print(f'[image] upload: Azure Blob via IoT Hub file upload ({uploads.pending()} waiting)', flush=True)
+
+    def emit(t_ns, hr, co, cycle_id, disk, data):
+        ev = deriver._event('image', t_ns, hr, co, **data)
+        ev['cycle_id'], ev['disk'] = cycle_id, disk
+        outbox.add([ev], topic)
+        stats['events'] += 1
+        m = data.get('model') or {}
+        print(f'  #{ev["seq"]:<6d} {ev["ts_edge"][11:23]} image           step {ev["step"]!s:>3} '
+              f'{cycle_id}  wafer {disk}  {data["bytes"]} B  {data["capture_ms"]} ms'
+              f'{"  AI: " + m["label"] + " " + str(m["confidence"]) if m else ""}', flush=True)
+
+    print(f'[image] camera {a.camera_url} -> {out}', flush=True)
+    return ImageCapture(a.camera_url, out, a.edge_id, device_prefix=prefix, model=model, uploads=uploads, emit=emit)
+
+
 def main():
     a = parse()
     logging.getLogger('pymodbus').setLevel(logging.CRITICAL)    # the edge reports PLC loss itself
@@ -458,6 +494,7 @@ def main():
     plc = ReadOnlyModbus(a.plc_host, a.plc_port, timeout=1.0)
     topic_events = f'{PREFIX}/plc/events'
     stats = {'polls': 0, 'poll_errors': 0, 'events': 0, 'started': now_iso()}
+    camera = setup_images(a, deriver, outbox, topic_events, stats) if a.camera_url else None
     plc_online = {'v': False}
 
     def status(online=True, reason=None):
@@ -522,6 +559,8 @@ def main():
                 for ev in events:
                     if ev['kind'] in ('edge_start', 'source_restored'):
                         ev['data']['unmapped_registers'] = list(plc.missing)
+                if camera:
+                    camera.maybe_trigger(t, hr, co, a.run_id, deriver.cycle_id, deriver.disk)
                 if raw and (hr, co) != raw_prev[0]:
                     raw.write(json.dumps({'t_send': t_send, 't_recv': t, 'hr': hr, 'co': co},
                                          separators=(',', ':')) + '\n')

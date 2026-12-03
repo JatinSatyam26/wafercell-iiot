@@ -41,8 +41,8 @@ writes to the cell: there is no new actuation path, and it is read-only by confi
 |---|---|---|
 | 1 Physical | Bench 3: Micro850 PLC, Dobot M1 Pro, Elephant Robotics myCobot Pro 600, conveyor, racks, camera. For demos, the cell's own `plc_sim.py` (bench 3's PLC program) or this repo's [`sim/fake_plc.py`](sim/fake_plc.py) | Real data first. The simulators run the same register map and handshake, with stage times measured on the cell |
 | 2 Network | **South:** Modbus TCP, FC01 (coils) and FC03 (registers) only, every 100 ms on the cell LAN. **North:** MQTT 3.1.1 over TLS 1.2 (8883), QoS 1, JSON (`wafercell.event.v1`), ISA-95 topic `asu/poly/rsil/wafercell/plc/events` | Modbus is what the PLC already serves. MQTT is the course's edge-to-cloud protocol: light, pub/sub, with acknowledged delivery |
-| 3 Edge | Laptop PC gateway, [`edge/edge_node.py`](edge/edge_node.py) (Python) | Aggregation and local analytics ([`wafercell/derive.py`](wafercell/derive.py)), buffering (SQLite outbox, sequence number per edge, acknowledged on PUBACK), translation (Modbus → JSON), security (read-only client, schema check, TLS, device key, no inbound port) |
-| 4 Cloud | **Azure IoT Hub** (F1, device registry + per-device auth) → [`cloud/cloud_ingest.py`](cloud/cloud_ingest.py) → **Neon PostgreSQL** ([`sql/cloud_schema.sql`](sql/cloud_schema.sql)) | A managed hub authenticates each device. Postgres views keep every KPI definition in one auditable place. Inserts are idempotent on `(edge_id, seq)` |
+| 3 Edge | Laptop PC gateway, [`edge/edge_node.py`](edge/edge_node.py) (Python) | Aggregation and local analytics ([`wafercell/derive.py`](wafercell/derive.py)), buffering (SQLite outbox, sequence number per edge, acknowledged on PUBACK), translation (Modbus → JSON), security (read-only client, schema check, TLS, device key, no inbound port), **wafer images** with **edge AI** ([`edge/image_capture.py`](edge/image_capture.py)) |
+| 4 Cloud | **Azure IoT Hub** (F1, device registry + per-device auth) → [`cloud/cloud_ingest.py`](cloud/cloud_ingest.py) → **Neon PostgreSQL** ([`sql/cloud_schema.sql`](sql/cloud_schema.sql)); wafer images in a private **Azure Blob** container, uploaded through the hub | A managed hub authenticates each device. Postgres views keep every KPI definition in one auditable place. Inserts are idempotent on `(edge_id, seq)` |
 | 5 Application | **Grafana Cloud** dashboard ([`tools/setup_grafana.py`](tools/setup_grafana.py)), **read-only MCP server** for an AI assistant ([`assistant/mcp_server.py`](assistant/mcp_server.py)), and the cell's own Ignition Perspective operator HMI at the bench | The dashboard is for people and the MCP server is for questions. Both use read-only database logins |
 
 ## Results on the real cell (bench 3)
@@ -74,19 +74,20 @@ automatically, and what is not claimed, is in [`docs/VALIDATION.md`](docs/VALIDA
 
 ```
 edge/edge_node.py         edge gateway: read-only Modbus -> events -> SQLite outbox -> MQTT/TLS (Azure, EMQX or local)
+edge/image_capture.py     wafer images: capture at inspection, edge AI, IoT Hub file upload to Azure Blob
 wafercell/                shared code: register map (cellmap), read-only client (modbus_ro), event logic (derive)
 schemas/                  JSON Schema of every event (wafercell.event.v1)
 cloud/cloud_ingest.py     Azure IoT Hub (or MQTT broker) -> Neon PostgreSQL, idempotent, device-id check
 sql/cloud_schema.sql      tables, views (cycles, wafers, faults, E10 intervals, ingest status), cell.kpi() (incl. OEE)
                           and cell.fault_pareto()
 grafana/                  dashboard JSON (built by tools/setup_grafana.py)
-assistant/mcp_server.py   read-only MCP server (8 tools) for Claude Desktop or any MCP client
+assistant/mcp_server.py   read-only MCP server (10 tools) for Claude Desktop or any MCP client
 demo/run_live_demo.ps1    one command: simulator -> edge -> Azure -> Neon -> Grafana
 sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes)
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
                           mqtt_watch.py, rederive.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
-tests/                    33 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+tests/                    44 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
 docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested)
 docs/presentation/        final slides, demo video, proposal
 ```
@@ -149,6 +150,37 @@ real lines from bench 3 (2026-12-01, times in UTC):
    & $py tools\set_secret.py GRAFANA_STACK_URL       # https://<stack>.grafana.net
    & $py tools\setup_grafana.py
    ```
+
+### Wafer images and edge AI
+
+Each wafer is photographed at the moment the PLC has it under the inspection camera, and the picture is kept
+as evidence next to the verdict.
+
+1. **Trigger:** the PLC step reaches 7 (inspection), or 8 or 9 if step 7 was shorter than a poll. That happens once per wafer.
+2. **Capture:** an HTTP GET of the camera's `/snapshot.jpg`, from the cell's own vision service on the laptop. Nothing is sent to the PLC.
+3. **Store:** the JPEG is kept on disk and hashed (SHA-256), so the cloud copy can be checked byte for byte.
+4. **Edge AI:** the tape classifier trained on Isaac Sim images only (ResNet-18, ONNX,
+   [`wafercell/tape_model.py`](wafercell/tape_model.py)) classifies the frame on the edge PC. Its label and
+   confidence are recorded next to the PLC's verdict, which comes from the cell's own colour check.
+5. **Event:** an `image` event (cycle, wafer, hash, size, model answer) travels through the same outbox, MQTT/TLS and IoT Hub as every other event.
+6. **Upload:** the JPEG goes to a private Azure Blob container through **Azure IoT Hub file upload**. The hub gives
+   the device a one-hour upload link for its linked storage, so the edge holds no storage credential. Uploads are
+   queued in SQLite and retried.
+7. **Cloud:** `cell.wafer_images` lines up each image, the PLC verdict and the AI answer. `agree` and
+   `needs_review` (the AI disagrees or is below 0.80 confidence) say which wafers a person should look at. The
+   AI assistant's `show_wafer_image` tool returns the picture after checking its SHA-256 against the edge's hash.
+
+```powershell
+& $py -m pip install -r requirements-vision.txt
+& $py edge\edge_node.py --plc-host 192.168.10.10 --plc-port 502 --broker azure `
+      --camera-url http://127.0.0.1:8080/snapshot.jpg --image-model <tape_cls.onnx>
+```
+
+Without the bench, [`tools/stand_in_camera.py`](tools/stand_in_camera.py) serves **synthetic** frames (each one says so on the image)
+of the simulated wafer, so the whole path can be run end to end (`demo\run_live_demo.ps1` starts it). Tested on
+2026-12-03: simulated cycle → images captured at step 7 → edge AI → IoT Hub upload → Blob → Neon → the assistant
+returned the image, with the hash verified. Synthetic frames prove the pipeline, not the model. The model's
+accuracy on **real** bench images is the next measurement. The ONNX model file (45 MB) is not in this repository.
 
 ### 4. Run the whole pipeline live
 
@@ -225,6 +257,8 @@ To load them into your own database through the pipeline:
   cell's normal control path, and this project adds nothing to it.
 - North of the edge, every connection is outbound over TLS. Each device has its own key, and the ingestor's key can only
   receive. The three database logins have least privilege. Secrets live only in `.env`, which is git-ignored.
+- Wafer images sit in a private Blob container (no public access). The edge can only upload through the hub with its
+  device identity, and readers use a read-only container link kept in `.env`.
 - The Azure F1 tier allows 8,000 messages a day, so the edge's heartbeat is 60 s. The edge-to-database latency computed
   in the database includes the clock offset between the laptop and Neon (about 0.5 s). The figure measured on the laptop is the one reported above.
 - On bench 3, fault 3 (wafer left on the pocket rim) was intermittent with the same code and taught points. Its cause

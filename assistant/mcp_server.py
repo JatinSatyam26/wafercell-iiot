@@ -27,11 +27,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import psycopg                                          # noqa: E402
-from mcp.server.mcpserver import MCPServer              # noqa: E402
+from mcp.server.mcpserver import Image, MCPServer       # noqa: E402
 from mcp.types import ToolAnnotations                   # noqa: E402
 from psycopg.rows import dict_row                       # noqa: E402
 
-from wafercell.config import db_url                     # noqa: E402
+from wafercell.config import db_url, load_env           # noqa: E402
 
 RO = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 MAX_ROWS = 200
@@ -160,6 +160,43 @@ def list_wafers(run_id: str | None = None) -> list[dict]:
                  'FROM cell.wafers WHERE (%(r)s::text IS NULL OR run_id = %(r)s) ORDER BY start_ts', {'r': run_id})
 
 
+@mcp.tool(annotations=RO)
+def wafer_images(run_id: str | None = None, needs_review: bool | None = None) -> list[dict]:
+    """Wafers that have a camera image: the PLC's verdict (the cell's colour check) next to the edge AI's answer
+    (an Isaac-Sim-trained model), whether they agree, the AI's confidence, and needs_review (they disagree, or
+    the AI is below 0.80). Use show_wafer_image to look at one."""
+    return query('SELECT cycle_id, disk, captured_ts, yellow_level, plc_verdict, ai_label, ai_confidence, agree, '
+                 'needs_review, blob, sha256, ai_model, ai_model_sha256 FROM cell.wafer_images '
+                 'WHERE (%(r)s::text IS NULL OR run_id = %(r)s) AND (%(n)s::boolean IS NULL OR needs_review = %(n)s) '
+                 'ORDER BY captured_ts', {'r': run_id, 'n': needs_review})
+
+
+@mcp.tool(annotations=RO, structured_output=False)
+def show_wafer_image(cycle_id: str, disk: int = 1) -> list:
+    """The camera image of one wafer at the inspection stop, with its record. The image is fetched from the
+    private Azure container with a read-only link, and its SHA-256 is checked against the hash the edge
+    computed when it took the picture (verified = true means it is byte for byte the edge's image)."""
+    rows = query('SELECT * FROM cell.wafer_images WHERE cycle_id = %s AND disk = %s', (cycle_id, disk))
+    if not rows:
+        return [json.dumps({'error': f'no image for {cycle_id} wafer {disk}; wafer_images lists them'})]
+    rec = {k: rows[0][k] for k in ('cycle_id', 'disk', 'captured_ts', 'plc_verdict', 'ai_label', 'ai_confidence',
+                                   'agree', 'needs_review', 'blob', 'sha256')}
+    env = load_env()
+    base, sas = env.get('AZURE_IMG_BASE'), env.get('AZURE_IMG_READ_SAS')
+    if not (base and sas and rec['blob']):
+        return [json.dumps({**rec, 'error': 'image store not configured here (AZURE_IMG_BASE / AZURE_IMG_READ_SAS)'})]
+    import hashlib
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"{base}/{rec['blob']}?{sas.lstrip('?')}", timeout=20) as r:
+            jpg = r.read()
+    except Exception as e:
+        return [json.dumps({**rec, 'error': f'image not available yet ({type(e).__name__}); '
+                                            'the edge uploads it as soon as it can'})]
+    rec['verified'] = hashlib.sha256(jpg).hexdigest() == rec['sha256']
+    return [json.dumps(rec), Image(data=jpg, format='jpeg')]
+
+
 SELECT_ONLY = re.compile(r'^\s*(select|with)\b', re.I)
 
 
@@ -167,7 +204,7 @@ SELECT_ONLY = re.compile(r'^\s*(select|with)\b', re.I)
 def run_select(sql: str) -> list[dict]:
     """One read-only SELECT (or WITH ... SELECT) on schema cell, for questions the other tools do not cover.
     Tables/views: cell.events, cell.cycles, cell.wafers, cell.faults, cell.e10_intervals, cell.latest_state,
-    cell.ingest_status, cell.edge_status; functions cell.kpi(from, to, edge, ideal_wafer_s) and
+    cell.ingest_status, cell.edge_status, cell.wafer_images; functions cell.kpi(from, to, edge, ideal_wafer_s) and
     cell.fault_pareto(from, to, edge, ideal_wafer_s). At most 200 rows."""
     s = sql.strip().rstrip(';')
     if not SELECT_ONLY.match(s) or ';' in s:

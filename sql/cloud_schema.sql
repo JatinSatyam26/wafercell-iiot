@@ -308,3 +308,34 @@ SELECT r.code, r.text, r.n, round(r.down, 1),
 FROM r
 ORDER BY r.down DESC, r.code;
 $$;
+
+-- One row per wafer image: the camera frame the edge took when the wafer was under the inspection camera,
+-- next to the PLC's verdict (the cell's colour check) and the edge AI's answer (the Isaac-Sim-trained model).
+--   blob          path in the private Azure container (the hub stores it under the device id)
+--   agree         PLC verdict = AI answer (null while either is missing, e.g. a faulted wafer had no verdict)
+--   needs_review  the AI disagrees, or is unsure (confidence below 0.80): a person should look at the image
+CREATE OR REPLACE VIEW cell.wafer_images AS
+SELECT w.edge_id, w.run_id, w.cycle_id, w.disk, w.start_ts, w.yellow_level,
+       w.vision_result                                   AS plc_result,
+       w.verdict                                         AS plc_verdict,
+       i.seq                                             AS image_seq,
+       i.ts_edge                                         AS captured_ts,
+       (i.data->>'trigger_step')::int                    AS trigger_step,
+       i.data->>'blob'                                   AS blob,
+       i.data->>'sha256'                                 AS sha256,
+       (i.data->>'bytes')::int                           AS bytes,
+       i.data->'model'->>'label'                         AS ai_label,
+       (i.data->'model'->>'vision_result')::int          AS ai_result,
+       (i.data->'model'->>'confidence')::numeric         AS ai_confidence,
+       i.data->'model'->>'model'                         AS ai_model,
+       i.data->'model'->>'model_sha256'                  AS ai_model_sha256,
+       CASE WHEN w.vision_result IS NULL OR i.data->'model' IS NULL THEN NULL
+            ELSE w.vision_result = (i.data->'model'->>'vision_result')::int END AS agree,
+       CASE WHEN i.data->'model' IS NULL THEN NULL
+            ELSE (w.vision_result IS NOT NULL AND w.vision_result <> (i.data->'model'->>'vision_result')::int)
+                 OR (i.data->'model'->>'confidence')::numeric < 0.80 END       AS needs_review
+FROM cell.wafers w
+JOIN LATERAL (
+    SELECT * FROM cell.events i
+    WHERE i.kind = 'image' AND i.edge_id = w.edge_id AND i.cycle_id = w.cycle_id AND i.disk = w.disk
+    ORDER BY i.seq LIMIT 1) i ON true;

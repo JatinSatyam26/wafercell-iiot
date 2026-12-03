@@ -1,0 +1,4 @@
+# wafer images at the edge (edge/image_capture.py, wafercell/tape_model.py, tools/stand_in_camera.py)
+numpy==2.1.3
+opencv-python-headless==4.12.0.88
+onnxruntime==1.32.0

@@ -27,6 +27,6 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-      - run: python -m pip install -r requirements.txt -r assistant/requirements.txt -r requirements-dev.txt
+      - run: python -m pip install -r requirements.txt -r requirements-vision.txt -r assistant/requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q tests
       - run: python -m py_compile edge/edge_node.py cloud/cloud_ingest.py sim/fake_plc.py tools/*.py
