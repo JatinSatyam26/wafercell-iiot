@@ -10,8 +10,8 @@
   "schemaVersion": 41,
   "refresh": "10s",
   "time": {
-    "from": "2026-12-01T21:00:00.000Z",
-    "to": "2026-12-01T23:00:00.000Z"
+    "from": "2026-12-03T20:40:00.000Z",
+    "to": "2026-12-03T22:50:00.000Z"
   },
   "description": "Wafer-handling cell, bench 3: events from the read-only edge node, stored in Neon PostgreSQL.",
   "templating": {
@@ -369,7 +369,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 4,
+        "y": 8,
         "w": 24,
         "h": 4
       },
@@ -446,7 +446,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 12,
         "w": 24,
         "h": 5
       },
@@ -563,7 +563,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -652,7 +652,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 13,
+        "y": 17,
         "w": 12,
         "h": 8
       },
@@ -726,7 +726,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 25,
         "w": 12,
         "h": 9
       },
@@ -846,7 +846,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 21,
+        "y": 25,
         "w": 12,
         "h": 9
       },
@@ -893,7 +893,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -1013,7 +1013,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 30,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -1040,6 +1040,580 @@
           }
         },
         "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "OEE",
+      "description": "ISO 22400-2: OEE availability x performance x quality. Performance uses an ideal 41.0 s per wafer (half the fastest measured complete cycle), a parameter, not the cell's design rate",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT oee FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "OEE availability",
+      "description": "Productive time / (productive + down): idle time between STARTs is not counted",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT oee_availability FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Performance",
+      "description": "Ideal time (41.0 s x wafers) / productive time",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT performance FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Quality",
+      "description": "Wafers passed / wafers inspected. The bench ran half its wafers with the reject tape on purpose",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT quality FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "noValue": "-",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Sorts not confirmed",
+      "description": "Wafers the PLC counted as sorted that no sensor of the target rack saw (the edge's delivery check)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE result = 'not_confirmed') FROM cell.deliveries WHERE edge_id = '$edge' AND $__timeFilter(decided_ts)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Images to review",
+      "description": "Wafer images where the edge AI and the cell's colour check disagree, or the AI is unsure",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 4,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FILTER (WHERE needs_review) FROM cell.wafer_images WHERE edge_id = '$edge' AND $__timeFilter(captured_ts)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 21,
+      "type": "barchart",
+      "title": "Downtime by fault code (Pareto)",
+      "description": "Time down per fault code in the time range, largest first",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT code || ' ' || text AS fault, down_s AS \"down (s)\" FROM cell.fault_pareto($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "down (s)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "stacking": "none",
+        "orientation": "horizontal",
+        "showValue": "auto",
+        "barWidth": 0.7,
+        "xTickLabelRotation": 0,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "table",
+      "title": "Downtime Pareto",
+      "description": "Wafers lost = down time / 41.0 s ideal time per wafer: an estimate, not a count. Code meanings: see the chart",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT code, faults, down_s AS \"down (s)\", round(100 * share, 1) AS \"share %\", round(100 * cumulative_share, 1) AS \"cumulative %\", wafers_lost_at_ideal_rate AS \"wafers lost\" FROM cell.fault_pareto($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Wafer images (edge AI vs the cell's colour check)",
+      "description": "The pictures stay in the private Blob container; the assistant's show_wafer_image tool returns one with its hash checked",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT captured_ts AS captured, right(cycle_id, 5) AS cycle, disk AS w, plc_verdict AS \"colour check\", ai_label AS \"edge AI\", round(ai_confidence, 2) AS conf, agree, needs_review AS review FROM cell.wafer_images WHERE edge_id = '$edge' AND $__timeFilter(captured_ts) ORDER BY captured_ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Deliveries (did each sorted wafer reach its rack?)",
+      "description": "not_confirmed: the PLC logged the sort, no sensor of the target rack switched on",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "wafercell-neon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "wafercell-neon"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT decided_ts AS time, right(cycle_id, 5) AS cycle, disk AS w, target_rack AS rack, result, fell_back AS \"fell back\" FROM cell.deliveries WHERE edge_id = '$edge' AND $__timeFilter(decided_ts) ORDER BY decided_ts DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "result"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "delivered": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "not_confirmed": {
+                        "color": "red",
+                        "index": 1
+                      },
+                      "cant_verify": {
+                        "color": "orange",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "showHeader": true,

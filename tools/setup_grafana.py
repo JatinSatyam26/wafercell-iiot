@@ -42,10 +42,13 @@ def q(sql, fmt='table', ref='A'):
     return {'refId': ref, 'datasource': DS, 'editorMode': 'code', 'format': fmt, 'rawQuery': True, 'rawSql': sql}
 
 
-def stat(pid, title, column, x, unit='none', decimals=None, color='text', desc=''):
+KPI = "cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+
+
+def stat(pid, title, column, x, unit='none', decimals=None, color='text', desc='', y=0, sql=None):
     p = {'id': pid, 'type': 'stat', 'title': title, 'description': desc, 'datasource': DS,
-         'gridPos': {'x': x, 'y': 0, 'w': 4, 'h': 4},
-         'targets': [q(f"SELECT {column} FROM cell.kpi($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')")],
+         'gridPos': {'x': x, 'y': y, 'w': 4, 'h': 4},
+         'targets': [q(sql or f"SELECT {column} FROM {KPI}")],
          'fieldConfig': {'defaults': {'unit': unit, 'color': {'mode': 'fixed', 'fixedColor': color},
                                       'noValue': '-'}, 'overrides': []},
          'options': {'reduceOptions': {'calcs': ['lastNotNull'], 'fields': '', 'values': False},
@@ -102,7 +105,7 @@ def result_colors():
 
 
 def dashboard():
-    panels = [
+    top = [
         stat(1, 'Availability', 'availability', 0, 'percentunit', 1, 'green',
              'Time not in a fault / time the PLC was answering (SEMI E10-style states from the edge events)'),
         stat(2, 'Cycles OK', 'cycles_ok', 4, color='green'),
@@ -148,10 +151,57 @@ def dashboard():
               f"FROM cell.ingest_status WHERE {EDGE}",
               12, 30, 12, 8, 'Every event has a per-edge sequence number: a gap would show here as missing seq'),
     ]
+    for p in top[6:]:                                      # make room for the second row of numbers
+        p['gridPos']['y'] += 4
+    pareto = f"cell.fault_pareto($__timeFrom()::timestamptz, $__timeTo()::timestamptz, '$edge')"
+    panels = top + [
+        stat(15, 'OEE', 'oee', 0, 'percentunit', 1, 'purple',
+             'ISO 22400-2: OEE availability x performance x quality. Performance uses an ideal 41.0 s per wafer '
+             "(half the fastest measured complete cycle), a parameter, not the cell's design rate", y=4),
+        stat(16, 'OEE availability', 'oee_availability', 4, 'percentunit', 1, 'text',
+             'Productive time / (productive + down): idle time between STARTs is not counted', y=4),
+        stat(17, 'Performance', 'performance', 8, 'percentunit', 1, 'text',
+             'Ideal time (41.0 s x wafers) / productive time', y=4),
+        stat(18, 'Quality', 'quality', 12, 'percentunit', 1, 'text',
+             'Wafers passed / wafers inspected. The bench ran half its wafers with the reject tape on purpose', y=4),
+        stat(19, 'Sorts not confirmed', None, 16, color='red', y=4,
+             desc="Wafers the PLC counted as sorted that no sensor of the target rack saw (the edge's delivery check)",
+             sql=f"SELECT count(*) FILTER (WHERE result = 'not_confirmed') FROM cell.deliveries "
+                 f"WHERE {EDGE} AND $__timeFilter(decided_ts)"),
+        stat(20, 'Images to review', None, 20, color='orange', y=4,
+             desc="Wafer images where the edge AI and the cell's colour check disagree, or the AI is unsure",
+             sql=f"SELECT count(*) FILTER (WHERE needs_review) FROM cell.wafer_images "
+                 f"WHERE {EDGE} AND $__timeFilter(captured_ts)"),
+        barchart(21, 'Downtime by fault code (Pareto)',
+                 f"SELECT code || ' ' || text AS fault, down_s AS \"down (s)\" FROM {pareto}",
+                 0, 42, 12, 8, 'Time down per fault code in the time range, largest first', stacking='none',
+                 unit='suffix: s', colors={'down (s)': 'red'}, horizontal=True),
+        table(22, 'Downtime Pareto',
+              f"SELECT code, faults, down_s AS \"down (s)\", round(100 * share, 1) AS \"share %\", "
+              f"round(100 * cumulative_share, 1) AS \"cumulative %\", "
+              f"wafers_lost_at_ideal_rate AS \"wafers lost\" FROM {pareto}",
+              12, 42, 12, 8, 'Wafers lost = down time / 41.0 s ideal time per wafer: an estimate, not a count. Code meanings: see the chart'),
+        table(23, "Wafer images (edge AI vs the cell's colour check)",
+              "SELECT captured_ts AS captured, right(cycle_id, 5) AS cycle, disk AS w, plc_verdict AS \"colour check\", "
+              "ai_label AS \"edge AI\", round(ai_confidence, 2) AS conf, agree, needs_review AS review "
+              f"FROM cell.wafer_images WHERE {EDGE} AND $__timeFilter(captured_ts) ORDER BY captured_ts DESC",
+              0, 50, 24, 8, "The pictures stay in the private Blob container; the assistant's show_wafer_image tool "
+              'returns one with its hash checked'),
+        table(24, 'Deliveries (did each sorted wafer reach its rack?)',
+              "SELECT decided_ts AS time, right(cycle_id, 5) AS cycle, disk AS w, target_rack AS rack, result, "
+              "fell_back AS \"fell back\" "
+              f"FROM cell.deliveries WHERE {EDGE} AND $__timeFilter(decided_ts) ORDER BY decided_ts DESC",
+              0, 58, 24, 8, 'not_confirmed: the PLC logged the sort, no sensor of the target rack switched on',
+              overrides=[{'matcher': {'id': 'byName', 'options': 'result'},
+                          'properties': [{'id': 'custom.cellOptions', 'value': {'type': 'color-text'}},
+                                         {'id': 'mappings', 'value': text_map({'delivered': 'green',
+                                                                               'not_confirmed': 'red',
+                                                                               'cant_verify': 'orange'})}]}]),
+    ]
     return {
         'uid': DASH_UID, 'title': 'Wafer cell - bench 3', 'tags': ['wafercell', 'iiot'], 'timezone': 'browser',
         'editable': True, 'schemaVersion': 41, 'refresh': '10s',
-        'time': {'from': '2026-12-01T21:00:00.000Z', 'to': '2026-12-01T23:00:00.000Z'},
+        'time': {'from': '2026-12-03T20:40:00.000Z', 'to': '2026-12-03T22:50:00.000Z'},
         'description': 'Wafer-handling cell, bench 3: events from the read-only edge node, stored in Neon PostgreSQL.',
         'templating': {'list': [{
             'name': 'edge', 'label': 'Edge', 'type': 'query', 'datasource': DS, 'refresh': 1,

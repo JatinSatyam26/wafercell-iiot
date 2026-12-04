@@ -47,9 +47,17 @@ writes to the cell: there is no new actuation path, and it is read-only by confi
 
 ## Results on the real cell (bench 3)
 
+![Grafana dashboard, bench 3, 2026-12-03 13:40-15:50 MST](docs/img/grafana_bench3_dec3.png)
+
+*Grafana, real bench-3 data, 2026-12-03 13:40–15:50 MST: 20 STARTs, 8 completed OK per the PLC and 12 faulted. OEE 16.3 % =
+51.7 % × 78.6 % × 40.0 % (a test session: the bench mostly waited for people, and half the wafers carried the reject tape on
+purpose). The downtime Pareto puts fault 3 first. The two tables at the bottom show the three sorts no rack sensor confirmed
+(c0011, c0012, c0016) and the three images where the edge AI said blue while the cell's colour check said NO TAPE (c0008,
+c0013, c0017). Every number comes from the SQL views; Grafana only draws them.*
+
 ![Grafana dashboard, bench 3, 2026-12-01 15:20-15:45 MST](docs/img/grafana_bench3.png)
 
-*Grafana, real bench-3 data, 2026-12-01 15:20–15:45 MST. It shows two complete cycles (82.3 s and 82.0 s: one wafer passed to the
+*Grafana, real bench-3 data, 2026-12-01 15:20–15:45 MST (the dashboard before the OEE, Pareto, image and delivery panels). It shows two complete cycles (82.3 s and 82.0 s: one wafer passed to the
 blue rack, one rejected to the black rack) around three fault-3 attempts (the wafer stayed on the carrier pocket's rim), plus
 the SEMI E10 states and the PLC step timeline.*
 
@@ -89,7 +97,7 @@ sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
                           mqtt_watch.py, rederive.py, backfill_deliveries.py, image_accuracy.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL); 20 real wafer images with ground truth (2026-12-03)
-tests/                    70 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+tests/                    75 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
 docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested),
                           REAL_IMAGE_ACCURACY.md (edge AI vs the cell's colour check on real frames),
                           RUNBOOK.md (what to do about each failure seen on bench 3)
