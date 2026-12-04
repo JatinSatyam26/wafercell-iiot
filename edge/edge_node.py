@@ -119,15 +119,22 @@ class Outbox:
         if other:
             sys.exit(f'outbox {path} belongs to edge {other[0][0]}, not {edge_id}: use another --outbox')
 
-    def add(self, events, topic):
-        """Assign seq, validate, insert atomically. Returns the stored events."""
+    def add(self, events, topic, keep_seq=False):
+        """Assign seq, validate, insert atomically. Returns the stored events.
+        keep_seq=True (re-sending published files only): each event keeps its own seq, which must be higher than
+        every seq already in the outbox; gaps in the published numbering stay gaps."""
         t = time.time_ns()
         with self.lock:
             self.db.execute('BEGIN IMMEDIATE')
             try:
                 seq = (self.db.execute('SELECT COALESCE(MAX(seq), 0) FROM outbox').fetchone()[0])
                 for ev in events:
-                    seq += 1
+                    if keep_seq:
+                        if not isinstance(ev.get('seq'), int) or ev['seq'] <= seq:
+                            raise ValueError(f"seq {ev.get('seq')} is not above {seq}: events must be in seq order")
+                        seq = ev['seq']
+                    else:
+                        seq += 1
                     ev['seq'] = seq
                     self.validator.validate(ev)
                     self.db.execute('INSERT INTO outbox (seq, edge_id, kind, topic, payload, created_ns) '

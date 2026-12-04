@@ -17,8 +17,8 @@ SEMI E10 machine states. The events are buffered in a local outbox and sent over
 key per device. A cloud ingestor stores them once each in **Neon PostgreSQL**, where SQL views compute KPIs such as
 availability, MTTR, cycle time and pass ratio. A **Grafana Cloud** dashboard shows them, and a **read-only MCP server**
 lets an AI assistant answer questions such as "why did cycle 7 fault?" from the stored rows. The pipeline was run on
-the real cell (bench 3) on 2026-11-30 and 2026-12-01. It recorded 14 starts, including two complete two-wafer cycles of 82 s,
-and reached the cloud database in about 1.4 s per event.
+the real cell (bench 3) on 2026-11-30, 2026-12-01 and 2026-12-03. It recorded 34 starts, including 10 complete two-wafer
+cycles of 82-89 s, and reached the cloud database in about 1.4 s per event.
 
 **See it:** [slides](docs/presentation/final_presentation.pdf) · [2-minute demo video](docs/presentation/demo_video.mp4) · [all presentation files](docs/presentation/)
 
@@ -55,15 +55,15 @@ the SEMI E10 states and the PLC step timeline.*
 
 | Measure | Value | Source |
 |---|---|---|
-| Starts recorded on bench 3 (2026-11-30 and 2026-12-01) | 14 (2 complete, 11 faulted, 1 cut off when the edge stopped) | [`data/bench3/`](data/bench3/README.md) |
-| Complete two-wafer cycle | 82.3 s and 82.0 s | `cell.cycles` |
+| Starts recorded on bench 3 (2026-11-30, 2026-12-01, 2026-12-03) | 34: 10 completed OK per the PLC (in 3 of them a wafer never reached its rack, see below), 23 faulted, 1 cut off when the edge stopped | [`data/bench3/`](data/bench3/README.md) |
+| Complete two-wafer cycle | 81.9-89.1 s (10 cycles) | `cell.cycles` |
 | Availability, 2026-12-01 21:30–22:43 UTC | 74.4 % (MTTR 60.2 s) | `cell.kpi()` |
 | OEE, same window (ISO 22400-2: availability × performance × quality) | 5.5 % = 25.7 % × 42.8 % × 50.0 %. A test session, not production: the bench mostly waited for people between starts, and half the wafers carried the reject tape on purpose | `cell.kpi()`, ideal 41.0 s per wafer (half the fastest measured complete cycle) |
-| Downtime by fault code, both bench days | Fault 3 (wafer not detected in the carrier): 7 faults, 1,389 s, **61 %** of all downtime (≈ 34 wafers at the ideal rate). Fault 6: 36 %. Faults 1 and 5: 3 % | `cell.fault_pareto()` |
+| Downtime by fault code, all three bench days | Fault 3 (wafer not detected in the carrier): 15 faults, 1,950 s, **60 %** of all downtime (≈ 48 wafers at the ideal rate). Fault 6 (M1 Pro did not report done): 30 %. Fault 4 (vision found no tape; every one on 2026-12-03 was a blue wafer the colour check missed): 8 %. Faults 1, 2 and 5: 2 % | `cell.fault_pareto()` |
 | Wafers the PLC counted as sorted that never reached their rack (bench 3, 2026-12-03) | **3 of 17 sorts** (c0011, c0012, c0016). Each time, the Pro 600 lifted the wafer, it caught on the carrier's curved edge and fell back, and the PLC still logged the cycle OK. The edge's delivery check flags exactly these 3 and agrees with the operator on every sort they reported | `cell.deliveries`, [Delivery check](#delivery-check-silent-sort-failures) |
 | Tape check on 20 real wafer images (bench 3, 2026-12-03) | **Edge AI 20 / 20** (trained on Isaac Sim images only; 95 % interval 83–100 %). The cell's HSV colour check, which sets the PLC verdict, **17 / 20**: the 3 errors were blue wafers called NO TAPE (fault 4, 26 % of that day's fault time), never a wrong rack. Cause measured: the blue range's bound V ≥ 200 sits at the tape's own median brightness. Proposed: V ≥ 170 (not applied) | [Real-image report](docs/REAL_IMAGE_ACCURACY.md) |
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
-| Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
+| Events lost or duplicated in the cloud | 0 lost, 0 duplicated: 504 events, seq 1-515, each stored once. `cell.ingest_status` shows `missing_seqs` = 11: seq 181-191 were never used in the published stream (the 2026-12-01 events were rebuilt from the raw polls as 180 events, while the live edge had numbered 191 and went on at 192; see [`data/bench3/`](data/bench3/README.md)) | `cell.ingest_status` |
 | Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
 | Polling error vs the stand-in PLC's true-time log (120 STARTs, 4 pollers at once) | Done state (≈158 ms) caught 100 / 65 / 32 / 17 % at 100 / 250 / 500 / 1000 ms, matching min(1, dwell/period); p95 timestamp error under one period | [`data/campaign_2026-12-02/`](data/campaign_2026-12-02/README.md) |
 | AI assistant, 30 frozen questions on the real bench-3 events (10 lookups, 10 KPIs, 5 explanations, 5 refusals) | 30 / 30 correct with cited rows; every request to act declined. Questions drafted by the model and frozen by the author; one run of one model | [`eval/`](eval/scores.json) |
@@ -89,9 +89,10 @@ sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
                           mqtt_watch.py, rederive.py, backfill_deliveries.py, image_accuracy.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL); 20 real wafer images with ground truth (2026-12-03)
-tests/                    64 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+tests/                    70 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
 docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested),
-                          REAL_IMAGE_ACCURACY.md (edge AI vs the cell's colour check on real frames)
+                          REAL_IMAGE_ACCURACY.md (edge AI vs the cell's colour check on real frames),
+                          RUNBOOK.md (what to do about each failure seen on bench 3)
 docs/presentation/        final slides, demo video, proposal
 ```
 
@@ -268,17 +269,21 @@ The edge only ever reads. The cell is operated as usual from its own HMI and bri
 
 ## Sample data
 
-[`data/bench3/`](data/bench3/README.md) holds all 180 events recorded on bench 3, one JSON object per line. Each event
+[`data/bench3/`](data/bench3/README.md) holds all 504 events recorded on bench 3 (three days), one JSON object per line. Each event
 carries the full register and coil snapshot it was derived from, so every number on the dashboard can be traced back to PLC values.
 To load them into your own database through the pipeline:
 
 ```powershell
-& $py tools\jsonl_to_outbox.py --out runs\bench3\events.sqlite data\bench3\2026-11-30\events.jsonl data\bench3\2026-12-01\events.jsonl
+& $py tools\jsonl_to_outbox.py --out runs\bench3\events.sqlite data\bench3\2026-11-30\events.jsonl `
+      data\bench3\2026-12-01\events.jsonl data\bench3\2026-12-03\events.jsonl
 & $py cloud\cloud_ingest.py --broker azure                                              # one terminal
 & $py edge\edge_node.py --outbox runs\bench3\events.sqlite --drain-only --broker azure  # another
 ```
 
-(The JSONL files were themselves rebuilt from the raw polls logged at the bench, with [`tools/rederive.py`](tools/rederive.py).)
+`jsonl_to_outbox.py` keeps each event's published seq (give the files in date order), so your database matches the
+published files row for row, including the unused seq 181-191. The files of 2026-11-30 and 2026-12-01 were rebuilt from
+the raw polls logged at the bench, with [`tools/rederive.py`](tools/rederive.py); the 2026-12-03 file is what the edge sent
+that day.
 
 ## Security and limits (honest)
 

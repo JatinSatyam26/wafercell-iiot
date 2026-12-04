@@ -6,9 +6,10 @@ Turn the published event files (data/bench3/<day>/events.jsonl) back into an edg
 through the pipeline (edge_node.py --drain-only) into your own cloud database.
 
     python tools/jsonl_to_outbox.py --out runs/bench3/events.sqlite data/bench3/2026-11-30/events.jsonl \
-        data/bench3/2026-12-01/events.jsonl
+        data/bench3/2026-12-01/events.jsonl data/bench3/2026-12-03/events.jsonl
 
-Files are read in the order given; seq comes out as in the files when they are given in date order.
+Every event keeps its published seq, so the files must be given in date order. Seq 181-191 are not used in the
+published stream (see data/bench3/README.md): they stay a gap, exactly as in the cloud database.
 """
 import argparse
 import json
@@ -34,9 +35,11 @@ if len(edges) != 1:
     sys.exit(f'one edge per outbox, found {sorted(edges)}')
 schema = json.loads((ROOT / 'schemas' / 'wafercell.event.v1.json').read_text(encoding='utf-8'))
 box = Outbox(a.out, edges.pop(), jsonschema.Draft202012Validator(schema))
-expected = [e['seq'] for e in events]
-box.add(events, f'{PREFIX}/plc/events')
+try:
+    box.add(events, f'{PREFIX}/plc/events', keep_seq=True)
+except ValueError as e:
+    box.close()
+    Path(a.out).unlink()
+    sys.exit(f'{e}. Give the files in date order.')
 box.close()
-same = expected == [e['seq'] for e in events]
-print(f'{len(events)} events -> {a.out}; seq {events[0]["seq"]}-{events[-1]["seq"]}'
-      f'{"" if same else " (renumbered: give the files in date order to keep the original seq)"}')
+print(f'{len(events)} events -> {a.out}; seq {events[0]["seq"]}-{events[-1]["seq"]}, as published')

@@ -132,3 +132,55 @@ def test_deliveries_view_on_the_dec3_replay(pg, bench3_dec3_polls):
         ('c0012', 2, 'blue', 'pass (blue)', True),
         ('c0016', 2, 'black', 'reject (green)', True)]
     assert pg.execute("SELECT count(*) FROM cell.deliveries WHERE result = 'delivered'").fetchone()[0] == 14
+
+
+# ---- 2026-12-03: the day's events as the edge sent them (data/bench3/2026-12-03/events.jsonl)
+
+def test_dec3_dataset_is_complete_and_schema_valid(bench3_dec3_events, validator):
+    ev = bench3_dec3_events
+    assert [e['seq'] for e in ev] == list(range(192, 516))
+    assert {(e['edge_id'], e['run_id']) for e in ev} == {('edge01', 'bench3-2026-12-03')}
+    for e in ev:
+        validator.validate(e)
+    # the delivery check was added after the session: its 17 events say so
+    deliveries = [e for e in ev if e['kind'] == 'delivery']
+    assert len(deliveries) == 17 and all(e['data']['derived'].startswith('after the session') for e in deliveries)
+    assert [e['seq'] for e in deliveries] == list(range(499, 516))
+
+
+def test_dec3_events_are_the_replay_of_the_raw_polls(bench3_dec3_events, bench3_dec3_polls):
+    """Every event derived from the PLC (cycles, wafers, inspections, faults, E10 states, deliveries) is exactly what
+    the current derive.py makes of the raw polls committed in tests/fixtures, with the same register snapshot.
+    Only edge_start (the live edge restarted three times) and image (from the camera) are not in the polls."""
+    from collections import Counter
+    from conftest import replay
+
+    def key(e):
+        d = {k: v for k, v in e['data'].items() if k != 'derived'}
+        return (e['kind'], e['cycle_id'], e['disk'], e['ts_edge'][:23], e['step'], e['e10'],
+                json.dumps(d, sort_keys=True), json.dumps(e['regs'], sort_keys=True), json.dumps(e['coils'], sort_keys=True))
+    live = Counter(key(e) for e in bench3_dec3_events if e['kind'] not in ('edge_start', 'image'))
+    again = Counter(key(e) for e in replay(bench3_dec3_polls, run_id='bench3-2026-12-03') if e['kind'] != 'edge_start')
+    assert sum(live.values()) == 300 and live == again
+
+
+def test_dec3_views_on_real_data(pg, bench3_events, bench3_dec3_events):
+    load(pg, bench3_events)
+    load(pg, bench3_dec3_events)
+    # seq 181-191 were never published: the Dec 1 live edge numbered 191 events, the rederived Dec 1 file has 180
+    assert pg.execute("SELECT events, min_seq, max_seq, missing_seqs FROM cell.ingest_status").fetchone() == (504, 1, 515, 11)
+    run = ('bench3-2026-12-03',)
+    res = dict(pg.execute('SELECT result, count(*) FROM cell.cycles WHERE run_id = %s GROUP BY result', run).fetchall())
+    assert res == {'ok': 8, 'fault': 12}
+    ok = pg.execute("SELECT round(min(duration_s), 1), round(max(duration_s), 1) FROM cell.cycles "
+                    "WHERE run_id = %s AND result = 'ok'", run).fetchone()
+    assert [float(x) for x in ok] == [81.9, 89.1]
+    codes = dict(pg.execute('SELECT code, count(*) FROM cell.faults WHERE run_id = %s GROUP BY code', run).fetchall())
+    assert codes == {2: 1, 3: 8, 4: 3, 6: 1}
+    f4, total = pg.execute('SELECT sum(down_s) FILTER (WHERE code = 4), sum(down_s) FROM cell.faults WHERE run_id = %s',
+                           run).fetchone()
+    assert round(float(f4), 1) == 257.5 and round(float(total), 1) == 972.7      # false NO TAPE: 26 % of fault time
+    assert dict(pg.execute('SELECT result, count(*) FROM cell.deliveries WHERE run_id = %s GROUP BY result',
+                           run).fetchall()) == {'delivered': 14, 'not_confirmed': 3}
+    assert pg.execute('SELECT count(*), count(*) FILTER (WHERE agree), count(*) FILTER (WHERE needs_review) '
+                      'FROM cell.wafer_images WHERE run_id = %s', run).fetchone() == (20, 17, 3)

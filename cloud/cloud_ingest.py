@@ -142,8 +142,9 @@ class Ingestor:
             except ValueError as e:
                 rejects.append((m.topic, f'bad JSON: {e}', m.payload[:4000].decode('utf-8', 'replace')))
                 continue
-            if m.device and isinstance(p, dict) and p.get('edge_id') != m.device:
-                rejects.append((m.topic, f'edge_id {p.get("edge_id")!r} sent by device {m.device!r}',
+            device = getattr(m, 'device', None)        # set by Azure IoT Hub; a plain MQTT message has none
+            if device and isinstance(p, dict) and p.get('edge_id') != device:
+                rejects.append((m.topic, f'edge_id {p.get("edge_id")!r} sent by device {device!r}',
                                 m.payload[:4000].decode('utf-8', 'replace')))
                 continue
             if m.topic == TOPIC_EVENTS:
@@ -313,17 +314,19 @@ def main():
           f'{TOPIC_STATUS}', flush=True)
     t = threading.Thread(target=ing.run_azure if a.broker == 'azure' else ing.run, daemon=True)
     t.start()
+    t_end = time.monotonic() + a.duration if a.duration else None
     try:
-        if a.duration:
-            time.sleep(a.duration)
-        else:
-            while t.is_alive():
-                time.sleep(1)
+        while t.is_alive() and (t_end is None or time.monotonic() < t_end):
+            time.sleep(0.5)
     except KeyboardInterrupt:
         pass
+    died = not t.is_alive()                         # the ingest thread ended on its own: an error, see above
     ing.shutdown()
     t.join(timeout=5)
     print(f'cloud_ingest stopped: {ing.stats}', flush=True)
+    if died:
+        sys.exit('cloud_ingest: the ingest thread stopped on an error (above). Nothing it had not committed was '
+                 'acknowledged, so the broker (or IoT Hub) still holds it: fix the cause and start the ingestor again.')
 
 
 if __name__ == '__main__':

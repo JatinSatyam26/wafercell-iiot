@@ -10,9 +10,9 @@ check (which writes the PLC's verdict) and the Isaac-Sim-trained edge AI (which 
     python tools/image_accuracy.py --azure                          # + check each Azure copy's hash (.env read SAS)
     python tools/image_accuracy.py --json data/bench3/2026-12-03/image_accuracy.json --figure docs/img/real_image_v_sweep.png
 
-Inputs (all in data/bench3/2026-12-03/): images/ (the 20 frames the edge saved), vision_events.jsonl (the
-'image' and 'inspection' events as stored in the cloud database, without the register snapshots) and image_truth.csv (what each
-wafer really was: from the operator's report at the bench where there is one, otherwise from the photo).
+Inputs (all in data/bench3/2026-12-03/): images/ (the 20 frames the edge saved), events.jsonl (the day's events as
+the edge sent them; the 'image' and 'inspection' ones are used) and image_truth.csv (what each wafer really was: from
+the operator's report at the bench where there is one, otherwise from the photo).
 
 The HSV rule below is a copy of the cell's vision_core.py (provided with the cell, not part of this repo),
 so its thresholds can be measured offline. Two limits of that re-measurement: the live check votes over 5
@@ -42,7 +42,7 @@ PROPOSED_V = 170
 
 def load(day=DAY):
     truth = {r['image']: r for r in csv.DictReader(open(day / 'image_truth.csv', encoding='utf-8'))}
-    ev = [json.loads(x) for x in open(day / 'vision_events.jsonl', encoding='utf-8') if x.strip()]
+    ev = [json.loads(x) for x in open(day / 'events.jsonl', encoding='utf-8') if x.strip()]
     recs = []
     for name, t in truth.items():
         img = next(e for e in ev if e['kind'] == 'image' and e['cycle_id'] == t['cycle_id'] and e['disk'] == int(t['disk']))

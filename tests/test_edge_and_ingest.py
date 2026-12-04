@@ -126,6 +126,17 @@ def test_ingest_rejects_an_event_sent_by_another_device(ingestor, bench3_events)
     assert ing.stats['inserted'] == 0 and ing.stats['rejected'] == 1
 
 
+def test_ingest_stores_a_plain_mqtt_message(ingestor, bench3_events):
+    """--broker local / emqx deliver paho MQTTMessage objects, which carry no device id (only Azure does)."""
+    import paho.mqtt.client as mqtt
+    from cloud.cloud_ingest import TOPIC_EVENTS
+    ing, conn = ingestor
+    m = mqtt.MQTTMessage(topic=TOPIC_EVENTS.encode())
+    m.payload = json.dumps(bench3_events[0]).encode()
+    ing.write_batch([m])
+    assert ing.stats['inserted'] == 1 and ing.stats['rejected'] == 0
+
+
 def test_ingest_rejects_bad_json_and_schema_failures(ingestor, bench3_events):
     from cloud.cloud_ingest import Msg, TOPIC_EVENTS
     ing, conn = ingestor
@@ -134,3 +145,36 @@ def test_ingest_rejects_bad_json_and_schema_failures(ingestor, bench3_events):
     ing.write_batch([Msg(TOPIC_EVENTS, b'{not json', 'edge01'),
                      Msg(TOPIC_EVENTS, json.dumps(broken).encode(), 'edge01')])
     assert ing.stats['inserted'] == 0 and ing.stats['rejected'] == 2
+
+
+def test_published_files_keep_their_seq_gap_included(tmp_path, bench3_events, bench3_dec3_events):
+    """tools/jsonl_to_outbox.py: re-sending the published files keeps every seq (1-180, then 192-515), so a
+    database loaded from them matches the published files and Neon row for row."""
+    import subprocess
+    import sqlite3
+    import sys
+    from conftest import ROOT
+    days = [ROOT / 'data' / 'bench3' / d / 'events.jsonl' for d in ('2026-11-30', '2026-12-01', '2026-12-03')]
+    out = tmp_path / 'events.sqlite'
+    r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'jsonl_to_outbox.py'), '--out', str(out), *map(str, days)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    db = sqlite3.connect(out)
+    seqs = [s for (s,) in db.execute('SELECT seq FROM outbox ORDER BY seq')]
+    payload_seqs = [json.loads(p)['seq'] for (p,) in db.execute('SELECT payload FROM outbox ORDER BY seq')]
+    db.close()
+    assert seqs == payload_seqs == [e['seq'] for e in bench3_events + bench3_dec3_events]
+    assert seqs[179:181] == [180, 192]
+    # out of order is refused, and no half-written outbox is left behind
+    out2 = tmp_path / 'wrong.sqlite'
+    r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'jsonl_to_outbox.py'), '--out', str(out2),
+                        str(days[2]), str(days[0])], capture_output=True, text=True)
+    assert r.returncode != 0 and 'date order' in r.stderr and not out2.exists()
+
+
+def test_keep_seq_refuses_a_seq_that_is_not_higher(outbox, bench3_events):
+    evs = [dict(e) for e in bench3_events[:3]]
+    outbox.add(evs, 'topic', keep_seq=True)
+    with pytest.raises(ValueError):
+        outbox.add([dict(bench3_events[1])], 'topic', keep_seq=True)
+    assert outbox.stats()['last_seq'] == 3

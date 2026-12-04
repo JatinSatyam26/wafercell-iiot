@@ -114,8 +114,8 @@ Before adopting it, check three limits:
 
 [`data/bench3/2026-12-03/`](../data/bench3/2026-12-03/) holds:
 - `images/`: the 20 frames as the edge saved them;
-- `vision_events.jsonl`: the 20 `image` and 20 `inspection` events as stored in Neon (identity, time and data; the
-  register snapshots are left out);
+- `events.jsonl`: every event of the day as the edge sent it, including the 20 `image` and 20 `inspection` events
+  used here;
 - `image_truth.csv`: the ground truth;
 - `image_accuracy.json`: every number in this report.
 

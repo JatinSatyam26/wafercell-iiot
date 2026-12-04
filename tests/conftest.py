@@ -44,12 +44,19 @@ def bench3_dec3_polls():
 
 @pytest.fixture(scope='session')
 def bench3_events():
-    """The published bench-3 events (data/bench3), in seq order."""
+    """The published bench-3 events of 2026-11-30 and 2026-12-01 (data/bench3), in seq order (1-180)."""
     out = []
     for day in ('2026-11-30', '2026-12-01'):
         out += [json.loads(line) for line in
                 (ROOT / 'data' / 'bench3' / day / 'events.jsonl').read_text(encoding='utf-8').splitlines() if line]
     return out
+
+
+@pytest.fixture(scope='session')
+def bench3_dec3_events():
+    """The published events of 2026-12-03 (data/bench3/2026-12-03/events.jsonl), as the edge sent them, in seq order."""
+    return [json.loads(line) for line in
+            (ROOT / 'data' / 'bench3' / '2026-12-03' / 'events.jsonl').read_text(encoding='utf-8').splitlines() if line]
 
 
 def replay(polls, run_id='test-run', edge_id='edge01'):
