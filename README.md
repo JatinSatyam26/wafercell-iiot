@@ -61,6 +61,7 @@ the SEMI E10 states and the PLC step timeline.*
 | OEE, same window (ISO 22400-2: availability × performance × quality) | 5.5 % = 25.7 % × 42.8 % × 50.0 %. A test session, not production: the bench mostly waited for people between starts, and half the wafers carried the reject tape on purpose | `cell.kpi()`, ideal 41.0 s per wafer (half the fastest measured complete cycle) |
 | Downtime by fault code, both bench days | Fault 3 (wafer not detected in the carrier): 7 faults, 1,389 s, **61 %** of all downtime (≈ 34 wafers at the ideal rate). Fault 6: 36 %. Faults 1 and 5: 3 % | `cell.fault_pareto()` |
 | Wafers the PLC counted as sorted that never reached their rack (bench 3, 2026-12-03) | **3 of 17 sorts** (c0011, c0012, c0016). Each time, the Pro 600 lifted the wafer, it caught on the carrier's curved edge and fell back, and the PLC still logged the cycle OK. The edge's delivery check flags exactly these 3 and agrees with the operator on every sort they reported | `cell.deliveries`, [Delivery check](#delivery-check-silent-sort-failures) |
+| Tape check on 20 real wafer images (bench 3, 2026-12-03) | **Edge AI 20 / 20** (trained on Isaac Sim images only; 95 % interval 83–100 %). The cell's HSV colour check, which sets the PLC verdict, **17 / 20**: the 3 errors were blue wafers called NO TAPE (fault 4, 26 % of that day's fault time), never a wrong rack. Cause measured: the blue range's bound V ≥ 200 sits at the tape's own median brightness. Proposed: V ≥ 170 (not applied) | [Real-image report](docs/REAL_IMAGE_ACCURACY.md) |
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
 | Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
 | Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
@@ -86,10 +87,11 @@ assistant/mcp_server.py   read-only MCP server (11 tools) for Claude Desktop or 
 demo/run_live_demo.ps1    one command: simulator -> edge -> Azure -> Neon -> Grafana
 sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes, injected faults and drops)
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
-                          mqtt_watch.py, rederive.py, backfill_deliveries.py, repair_gaps.py, capture_check.py
-data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
-tests/                    56 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
-docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested)
+                          mqtt_watch.py, rederive.py, backfill_deliveries.py, image_accuracy.py, repair_gaps.py, capture_check.py
+data/bench3/              sample dataset: every event recorded on bench 3 (JSONL); 20 real wafer images with ground truth (2026-12-03)
+tests/                    64 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested),
+                          REAL_IMAGE_ACCURACY.md (edge AI vs the cell's colour check on real frames)
 docs/presentation/        final slides, demo video, proposal
 ```
 
@@ -180,8 +182,12 @@ as evidence next to the verdict.
 Without the bench, [`tools/stand_in_camera.py`](tools/stand_in_camera.py) serves **synthetic** frames (each one says so on the image)
 of the simulated wafer, so the whole path can be run end to end (`demo\run_live_demo.ps1` starts it). Tested on
 2026-12-03: simulated cycle → images captured at step 7 → edge AI → IoT Hub upload → Blob → Neon → the assistant
-returned the image, with the hash verified. Synthetic frames prove the pipeline, not the model. The model's
-accuracy on **real** bench images is the next measurement. The ONNX model file (45 MB) is not in this repository.
+returned the image, with the hash verified. Synthetic frames prove the pipeline, not the model.
+
+On **real** bench images (2026-12-03, 20 frames) the model was right 20 / 20 times, and the cell's own colour check
+17 / 20. The model's answer does not depend on the ROI box drawn on the frames. Every frame's Azure copy matched the
+edge's hash. Details, limits and a threshold recommendation for the colour check are in
+[`docs/REAL_IMAGE_ACCURACY.md`](docs/REAL_IMAGE_ACCURACY.md). The ONNX model file (45 MB) is not in this repository.
 
 ### Delivery check (silent sort failures)
 

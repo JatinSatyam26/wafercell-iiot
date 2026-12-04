@@ -1,0 +1,21 @@
+image,cycle_id,disk,truth,truth_source,note
+c0002-w1,bench3-2026-12-03-c0002,1,blue,image,
+c0002-w2,bench3-2026-12-03-c0002,2,green,image,
+c0006-w1,bench3-2026-12-03-c0006,1,green,operator,"the PLC took L2 (green) first because the blue wafer was not seated in L1"
+c0006-w2,bench3-2026-12-03-c0006,2,blue,operator,"the blue wafer from L1, after the operator reseated it"
+c0007-w1,bench3-2026-12-03-c0007,1,blue,image,
+c0007-w2,bench3-2026-12-03-c0007,2,green,image,
+c0008-w1,bench3-2026-12-03-c0008,1,green,image,
+c0008-w2,bench3-2026-12-03-c0008,2,blue,operator,"NO TAPE (fault 4) on a clearly blue wafer"
+c0010-w1,bench3-2026-12-03-c0010,1,blue,image,
+c0010-w2,bench3-2026-12-03-c0010,2,green,image,
+c0011-w1,bench3-2026-12-03-c0011,1,blue,image,
+c0011-w2,bench3-2026-12-03-c0011,2,green,operator,"the Pro 600 dropped the green wafer back into the carrier"
+c0012-w1,bench3-2026-12-03-c0012,1,green,image,
+c0012-w2,bench3-2026-12-03-c0012,2,blue,operator,"the Pro 600 failed to deliver the blue wafer"
+c0013-w1,bench3-2026-12-03-c0013,1,blue,operator,"NO TAPE (fault 4) on the blue wafer 1"
+c0016-w1,bench3-2026-12-03-c0016,1,blue,operator,"the blue wafer reached the blue rack"
+c0016-w2,bench3-2026-12-03-c0016,2,green,operator,"the green wafer went back into the carrier"
+c0017-w1,bench3-2026-12-03-c0017,1,blue,operator,"NO TAPE (fault 4) on the blue wafer 1"
+c0020-w1,bench3-2026-12-03-c0020,1,blue,operator,"blue on the blue rack"
+c0020-w2,bench3-2026-12-03-c0020,2,green,operator,"green on the black rack"

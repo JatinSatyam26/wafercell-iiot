@@ -31,3 +31,11 @@ What the faulted STARTs on 2026-12-01 were:
 
 `yellow_level` on `wafer_start` is the level of the last pick the PLC commanded before that wafer was
 loaded.
+
+## 2026-12-03: real wafer images
+
+[`2026-12-03/`](2026-12-03/) holds the 20 frames the edge captured at the inspection stop that day (`images/`).
+It also holds the `image` and `inspection` events as stored in Neon, without the register snapshots (`vision_events.jsonl`), what each
+wafer really was (`image_truth.csv`: from the operator's report at the bench, or from the photo), and the results of
+[`tools/image_accuracy.py`](../../tools/image_accuracy.py) (`image_accuracy.json`). The report is
+[`docs/REAL_IMAGE_ACCURACY.md`](../../docs/REAL_IMAGE_ACCURACY.md).
