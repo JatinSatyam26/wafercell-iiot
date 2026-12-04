@@ -98,20 +98,20 @@ def list_cycles(run_id: str | None = None, result: str | None = None, limit: int
 
 @mcp.tool(annotations=RO)
 def cycle_timeline(cycle_id: str) -> dict:
-    """Every event of one cycle in order, with the time spent in each step, the faults and the vision verdicts.
+    """Every event of one cycle in time order, with the time spent in each step, the faults and the vision verdicts.
     Use it to explain what happened in a cycle and why it faulted."""
     evs = query("SELECT seq, ts_edge, kind, step, step_name, e10, disk, data, "
                 "regs->>'m1_cmd' AS m1_cmd, regs->>'m1_status' AS m1_status, regs->>'p6_cmd' AS p6_cmd, "
                 "regs->>'p6_status' AS p6_status, coils->>'disk_in_carrier' AS disk_in_carrier, "
                 "coils->>'carrier_datum' AS carrier_datum "
-                "FROM cell.events WHERE cycle_id = %s ORDER BY seq", (cycle_id,))
+                "FROM cell.events WHERE cycle_id = %s ORDER BY ts_edge, seq", (cycle_id,))
     if not evs:
         return {'error': f'no events for cycle {cycle_id!r}; list_cycles shows the ids'}
     for a, b in zip(evs, evs[1:]):
         a['s_until_next_event'] = round((datetime.fromisoformat(b['ts_edge']) -
                                          datetime.fromisoformat(a['ts_edge'])).total_seconds(), 3)
     faults = query('SELECT code, text, at_step, at_step_name, station, start_ts, cleared_ts, down_s '
-                   'FROM cell.faults WHERE cycle_id = %s ORDER BY seq', (cycle_id,))
+                   'FROM cell.faults WHERE cycle_id = %s ORDER BY start_ts, seq', (cycle_id,))
     for f in faults:
         f['meaning'] = FAULT_HELP.get(f['code'])
     return {'cycle': query('SELECT * FROM cell.cycles WHERE cycle_id = %s', (cycle_id,)),
