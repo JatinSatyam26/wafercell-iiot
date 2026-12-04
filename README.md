@@ -60,6 +60,7 @@ the SEMI E10 states and the PLC step timeline.*
 | Availability, 2026-12-01 21:30–22:43 UTC | 74.4 % (MTTR 60.2 s) | `cell.kpi()` |
 | OEE, same window (ISO 22400-2: availability × performance × quality) | 5.5 % = 25.7 % × 42.8 % × 50.0 %. A test session, not production: the bench mostly waited for people between starts, and half the wafers carried the reject tape on purpose | `cell.kpi()`, ideal 41.0 s per wafer (half the fastest measured complete cycle) |
 | Downtime by fault code, both bench days | Fault 3 (wafer not detected in the carrier): 7 faults, 1,389 s, **61 %** of all downtime (≈ 34 wafers at the ideal rate). Fault 6: 36 %. Faults 1 and 5: 3 % | `cell.fault_pareto()` |
+| Wafers the PLC counted as sorted that never reached their rack (bench 3, 2026-12-03) | **3 of 17 sorts** (c0011, c0012, c0016). Each time, the Pro 600 lifted the wafer, it caught on the carrier's curved edge and fell back, and the PLC still logged the cycle OK. The edge's delivery check flags exactly these 3 and agrees with the operator on every sort they reported | `cell.deliveries`, [Delivery check](#delivery-check-silent-sort-failures) |
 | Edge → Azure IoT Hub → Neon, per event | 1.3–1.5 s (measured by the ingestor on the laptop clock) | `cloud_ingest.py` log |
 | Events lost or duplicated in the cloud | 0 (`missing_seqs` = 0) | `cell.ingest_status` |
 | Writes sent to the PLC by the edge | 0. The client has no write method. A packet capture (pktmon, port 502, 2026-11-30 19:38–21:09 MST) shows the edge's connections sent 45,223 FC01 and 271,292 FC03 requests and nothing else | [`wafercell/modbus_ro.py`](wafercell/modbus_ro.py), [`tools/count_modbus_fc.py`](tools/count_modbus_fc.py) |
@@ -78,16 +79,16 @@ edge/image_capture.py     wafer images: capture at inspection, edge AI, IoT Hub 
 wafercell/                shared code: register map (cellmap), read-only client (modbus_ro), event logic (derive)
 schemas/                  JSON Schema of every event (wafercell.event.v1)
 cloud/cloud_ingest.py     Azure IoT Hub (or MQTT broker) -> Neon PostgreSQL, idempotent, device-id check
-sql/cloud_schema.sql      tables, views (cycles, wafers, faults, E10 intervals, ingest status), cell.kpi() (incl. OEE)
+sql/cloud_schema.sql      tables, views (cycles, wafers, faults, deliveries, E10 intervals, ingest status), cell.kpi() (incl. OEE)
                           and cell.fault_pareto()
 grafana/                  dashboard JSON (built by tools/setup_grafana.py)
-assistant/mcp_server.py   read-only MCP server (10 tools) for Claude Desktop or any MCP client
+assistant/mcp_server.py   read-only MCP server (11 tools) for Claude Desktop or any MCP client
 demo/run_live_demo.ps1    one command: simulator -> edge -> Azure -> Neon -> Grafana
-sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes)
+sim/fake_plc.py           stand-in PLC (Modbus server, ground-truth log, rejects writes, injected faults and drops)
 tools/                    setup_azure.ps1, setup_cloud_db.py, setup_grafana.py, set_secret.py, local_broker.py, jsonl_to_outbox.py,
-                          mqtt_watch.py, rederive.py, repair_gaps.py, capture_check.py
+                          mqtt_watch.py, rederive.py, backfill_deliveries.py, repair_gaps.py, capture_check.py
 data/bench3/              sample dataset: every event recorded on bench 3 (JSONL)
-tests/                    44 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
+tests/                    56 automated tests (real bench-3 replay, SQL on real data, read-only guards); CI on every push
 docs/                     architecture diagram, cell Modbus map, screenshots, VALIDATION.md (what is and is not tested)
 docs/presentation/        final slides, demo video, proposal
 ```
@@ -181,6 +182,34 @@ of the simulated wafer, so the whole path can be run end to end (`demo\run_live_
 2026-12-03: simulated cycle → images captured at step 7 → edge AI → IoT Hub upload → Blob → Neon → the assistant
 returned the image, with the hash verified. Synthetic frames prove the pipeline, not the model. The model's
 accuracy on **real** bench images is the next measurement. The ONNX model file (45 MB) is not in this repository.
+
+### Delivery check (silent sort failures)
+
+The PLC counts a wafer as sorted when the Pro 600 reports its job done. Nothing in the program checks that the
+wafer reached the rack, and on 2026-12-03 three wafers did not: each caught on the carrier's curved edge and fell
+back into it, and the PLC still logged the cycle OK. The edge now checks every sort with sensors it already reads
+([`wafercell/derive.py`](wafercell/derive.py)) and sends one `delivery` event:
+
+| Result | When |
+|---|---|
+| `delivered` | a sensor of the target rack (blue for a pass, black for a reject) switched on during the sort |
+| `not_confirmed` | none did within 3 s after the sort ended: a silent failure |
+| `cant_verify` | every level of the target rack was already occupied, a fault interrupted the sort, or the PLC was lost |
+
+`fell_back` (the carrier sensor saw the wafer again after the pick) is recorded as evidence only: on 2026-12-03 one
+wafer caught for 2.8 s and was still delivered. The carrier sensor cannot decide on its own, because it also reads
+empty once the carrier drives away.
+
+`cell.deliveries` lists the results and the assistant's `deliveries` tool answers *"Which sorts were not confirmed?"*.
+Checked three ways:
+- **Replay of the real polls of 2026-12-03:** it matches the operator on every sort they reported, and it reproduces
+  the run's 115 stored cycle, wafer, inspection and fault events exactly.
+- **Live on the simulator** (`sim/fake_plc.py --drop 1.2 --drop 2.2`), through Azure IoT Hub, Neon and the assistant.
+  This also covers two wafers sorted to the same rack, a case the bench did not produce that day.
+- **Unit tests** for a full rack, a fault during the sort, and a lost PLC.
+
+The live edge did not have the check on 2026-12-03, so those 17 results were derived afterwards from the raw log with
+[`tools/backfill_deliveries.py`](tools/backfill_deliveries.py) and are labelled `derived` in the database.
 
 ### 4. Run the whole pipeline live
 

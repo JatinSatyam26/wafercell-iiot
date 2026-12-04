@@ -15,13 +15,14 @@ Without `TEST_DATABASE_URL` the SQL tests are skipped, and the rest still run. T
 | Area | What is tested | Data |
 |---|---|---|
 | Edge event logic ([`derive.py`](../wafercell/derive.py)) | Replaying **1,365 real polls** from bench 3 (2026-12-01 22:22–22:43 UTC) gives the cycles seen at the bench: two complete 82 s cycles (pass → blue, reject → black), three fault-3 cycles, and a cycle the edge joined while faulted, which ends as a fault. Rack levels, inferred skipped steps, a homing-only START (not a cycle), a vision register changing outside a cycle (not an inspection), counters that go back (reported, not subtracted), and cycle numbers continuing after an edge restart | `tests/fixtures/` (real) and hand-made snapshots |
+| Delivery check ([`derive.py`](../wafercell/derive.py)) | Replaying **every poll of 2026-12-03** (20 cycles, 17 sorts) flags exactly the three wafers the operator saw fall back (c0011, c0012, c0016), while the PLC counted all three as sorted; every other sort is `delivered`, including one that caught on the carrier for 2.8 s and was still delivered. Hand-made: a second wafer for the same rack is checked on the free level, a full rack, a fault during the sort and a lost PLC give `cant_verify`, and a fault in the next cycle does not hide a missing wafer | `tests/fixtures/` (real) and hand-made snapshots |
 | Read-only client | The Modbus client exposes no write method | |
 | Outbox | Numbering, validation, ack, requeue. An invalid event rolls back the whole batch | Real events |
 | Azure link | Device SAS token signed with the device key; the ISA-95 topic carried as a message property | |
 | Ingestor | Valid events stored; bad JSON, schema failures, and **an event whose edge_id is not the device the hub authenticated** are rejected | Real events, fake DB |
 | Cloud SQL | Loading the published 180 events twice stores each once. Tested on real data: cycle and wafer views, fault counts, a fault latched across an edge restart counted once with only observed time, **OEE = A × P × Q**, the ideal-time parameter, and the downtime Pareto (shares sum to 1, largest first) | `data/bench3/` in PostgreSQL 17 |
 | Read-only database login | Can read views and call the functions; `DELETE` is refused by the database | |
-| Wafer images | One capture per wafer, only at the inspection stop (steps 7–9). Hash, size, blob name and model answer recorded; the `image` event is schema-valid; a missing camera does not disturb the cycle data. IoT Hub file-upload protocol (request → PUT with the hub's link → completion notice); the upload queue retries after a failure. The stand-in camera draws enough tape for the cell's colour check and labels its frames synthetic. `cell.wafer_images` flags disagreement and low confidence | Local camera server, fake hub |
+| Wafer images | One capture per wafer, only at the inspection stop (steps 7–9). Hash, size, blob name and model answer recorded; the `image` event is schema-valid; a missing camera does not disturb the cycle data. IoT Hub file-upload protocol (request → PUT with the hub's link → completion notice); the upload queue retries after a failure. The stand-in camera draws enough tape for the cell's colour check and labels its frames synthetic. `cell.wafer_images` flags disagreement and low confidence. `cell.deliveries` lists the three silent failures of the 2026-12-03 replay | Local camera server, fake hub, real replay |
 | AI assistant (MCP) | `run_select` refuses anything but one SELECT before it reaches a database; every tool is declared read-only; `show_wafer_image` reports whether the image's SHA-256 matches the edge's hash (a changed image is flagged, not hidden) | |
 
 ## Checked by hand on the real cell
@@ -33,6 +34,10 @@ Without `TEST_DATABASE_URL` the SQL tests are skipped, and the rest still run. T
 - Wafer images, 2026-12-03, simulator with synthetic frames: captured at step 7, classified at the edge, uploaded
   through Azure IoT Hub to the private container, listed in `cell.wafer_images`, and returned by the assistant with the
   hash verified. Real bench images have not been taken yet.
+- Delivery check, 2026-12-03, live on the simulator with two injected drops (`sim/fake_plc.py --drop`): both reported
+  `not_confirmed` 3 s after the PLC logged the cycle OK (one to the black rack, one to the blue rack with level 1
+  already holding the cycle's first wafer), through Azure IoT Hub to Neon and the assistant's `deliveries` tool.
+  The first simulator run found a bug (an occupied level made the whole rack unverifiable), fixed before this run.
 
 ## Not claimed
 

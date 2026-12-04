@@ -11,7 +11,7 @@
     "edge_id": {"type": "string", "pattern": "^[a-z0-9_-]{1,32}$"},
     "seq": {"type": "integer", "minimum": 1},
     "run_id": {"type": "string", "maxLength": 64},
-    "kind": {"enum": ["edge_start", "state", "cycle_start", "cycle_end", "wafer_start", "inspection", "fault", "fault_cleared", "source_lost", "source_restored", "image"]},
+    "kind": {"enum": ["edge_start", "state", "cycle_start", "cycle_end", "wafer_start", "inspection", "fault", "fault_cleared", "source_lost", "source_restored", "image", "delivery"]},
     "ts_edge": {"type": "string", "description": "UTC time the edge read the value (ISO 8601, ms)"},
     "ts_source": {"enum": ["modbus_poll", "ignition_tag"]},
     "cycle_id": {"type": ["string", "null"], "maxLength": 96},

@@ -117,3 +117,18 @@ def test_read_only_login_can_read_but_not_write(pg, bench3_events):
         pg.execute('REVOKE ALL ON ALL FUNCTIONS IN SCHEMA cell FROM wafercell_test_ro')
         pg.execute('REVOKE USAGE ON SCHEMA cell FROM wafercell_test_ro')
         pg.execute('DROP ROLE wafercell_test_ro')
+
+
+def test_deliveries_view_on_the_dec3_replay(pg, bench3_dec3_polls):
+    from conftest import replay
+    events = replay(bench3_dec3_polls, run_id='bench3-2026-12-03')
+    for i, e in enumerate(events, 1):
+        e['seq'] = i
+    load(pg, events)
+    rows = pg.execute("SELECT cycle_id, disk, target_rack, plc_verdict, fell_back FROM cell.deliveries "
+                      "WHERE result = 'not_confirmed' ORDER BY decided_ts").fetchall()
+    assert [(c[-5:], d, t, v, f) for c, d, t, v, f in rows] == [
+        ('c0011', 2, 'black', 'reject (green)', True),
+        ('c0012', 2, 'blue', 'pass (blue)', True),
+        ('c0016', 2, 'black', 'reject (green)', True)]
+    assert pg.execute("SELECT count(*) FROM cell.deliveries WHERE result = 'delivered'").fetchone()[0] == 14

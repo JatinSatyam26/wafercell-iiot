@@ -171,6 +171,23 @@ def wafer_images(run_id: str | None = None, needs_review: bool | None = None) ->
                  'ORDER BY captured_ts', {'r': run_id, 'n': needs_review})
 
 
+@mcp.tool(annotations=RO)
+def deliveries(run_id: str | None = None, result: str | None = None) -> dict:
+    """Did each sorted wafer actually reach its rack? The PLC counts a wafer as sorted when the Pro 600 reports
+    done; the edge checks the rack sensors. result: delivered, not_confirmed (the rack never saw it: a silent
+    failure the PLC counted as good) or cant_verify (rack already occupied, fault or PLC lost). fell_back = the
+    carrier sensor saw the wafer again after the pick (evidence, not a verdict). Returns the rows and a count
+    per result."""
+    rows = query('SELECT cycle_id, disk, decided_ts, plc_verdict, target_rack, result, reason, rack_sensor, after_s, '
+                 'fell_back, fell_back_s FROM cell.deliveries '
+                 'WHERE (%(r)s::text IS NULL OR run_id = %(r)s) AND (%(x)s::text IS NULL OR result = %(x)s) '
+                 'ORDER BY decided_ts', {'r': run_id, 'x': result})
+    counts = {}
+    for r in rows:
+        counts[r['result']] = counts.get(r['result'], 0) + 1
+    return {'counts': counts, 'rows': rows}
+
+
 @mcp.tool(annotations=RO, structured_output=False)
 def show_wafer_image(cycle_id: str, disk: int = 1) -> list:
     """The camera image of one wafer at the inspection stop, with its record. The image is fetched from the

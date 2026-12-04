@@ -34,6 +34,15 @@ def bench3_polls():
 
 
 @pytest.fixture(scope='session')
+def bench3_dec3_polls():
+    """Every poll in which a value changed, bench 3, 2026-12-03 20:48-00:29 UTC (edge --raw-log): 20 cycles,
+    including three wafers the Pro 600 dropped back into the carrier while the PLC counted them as sorted
+    (c0011 wafer 2, c0012 wafer 2, c0016 wafer 2; seen by the operator, runs/bench3/2026-12-03/operator_notes.md)."""
+    with gzip.open(FIXTURES / 'bench3_2026-12-03_raw.jsonl.gz', 'rt', encoding='utf-8') as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+@pytest.fixture(scope='session')
 def bench3_events():
     """The published bench-3 events (data/bench3), in seq order."""
     out = []

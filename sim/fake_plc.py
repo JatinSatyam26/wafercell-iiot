@@ -15,6 +15,7 @@ Two ways to drive it:
               faults.
                   python sim/fake_plc.py
                   python sim/fake_plc.py --cycles 6 --fault 3@2 --fault 4@4.2 --time-scale 0.2
+                  python sim/fake_plc.py --cycles 3 --drop 2.2     # a silent Pro 600 drop
 
   REPLAY      plays back a log written by the cell's own logger (Run_logger
               CSV: one row per second plus one per step change), writing the
@@ -255,6 +256,7 @@ class CellSim:
         self.cycle_t0 = None
         self.completed = self.faults = 0
         self.faults_plan = parse_faults(a)
+        self.drops = {(int(c), int(w or 1)) for c, _, w in (d.partition('.') for d in a.drop or [])}
         self.next_start = time.time() + self.s(a.start_delay)
         self.start_release = self.reset_release = None
         self.blow_off_at = None
@@ -310,10 +312,25 @@ class CellSim:
             i.co('vac_on', False, source='pro600')
             i.co('vac_present', False, source='sensor')
             i.co('vac_blow', True, source='pro600')
-            i.co(slot, True, source='sensor')
+            if not falls:
+                i.co(slot, True, source='sensor')
             self.blow_off_at = time.time() + a.p6_blow         # a valve pulse, never time-scaled
 
-        return dur, [(0.23 * dur, pick), (0.32 * dur, lifted), (0.72 * dur, drop)], None
+        # --drop: the wafer catches on the carrier's edge and falls back (seen on bench 3, 2026-12-03). The Pro 600
+        # still reports done and the PLC counts the sort; the rack sensor never sees the wafer.
+        falls = (self.cycle, self.disk) in self.drops
+
+        def fall_back():
+            i.co('disk_in_carrier', True, source='sensor')
+            self.truth.write('wafer_fell_back', cycle=self.cycle, disk=self.disk, rack=rack)
+
+        def carrier_leaves():
+            i.co('disk_in_carrier', False, source='sensor')   # the sensor stays at the pick point
+
+        events = [(0.23 * dur, pick), (0.32 * dur, lifted), (0.72 * dur, drop)]
+        if falls:
+            events += [(0.42 * dur, fall_back), (dur, carrier_leaves)]
+        return dur, sorted(events, key=lambda e: e[0]), None
 
     def plan_laser(self, job):
         return self.s(self.a.laser if job == 1 else self.a.m1_home), [], None
@@ -692,6 +709,8 @@ def main():
     g.add_argument('--fault', action='append', metavar='CODE@CYCLE[.WAFER]',
                    help='inject a fault: 1 bridge 99 (M1), 2 rack empty at START, 3 disk not in carrier, '
                         '4 vision no tape, 5 carrier did not return; e.g. --fault 3@2 --fault 4@5.2')
+    g.add_argument('--drop', action='append', metavar='CYCLE[.WAFER]',
+                   help='the Pro 600 drops this wafer back into the carrier; the PLC still counts it (repeatable)')
     g.add_argument('--fault-every', type=int, default=0, help='inject faults 1, 3, 4, 5 in turn every Nth cycle')
     g.add_argument('--fault-hold', type=float, default=8.0, help='s before the operator resets a fault; 0 = never')
     g.add_argument('--reject-rate', type=float, default=0.4, help='share of wafers the camera rejects (green tape)')

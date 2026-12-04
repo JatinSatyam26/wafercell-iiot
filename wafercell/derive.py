@@ -16,6 +16,18 @@ Steps shorter than the polling period (the one-scan acknowledge steps 2, 5,
 known (docs/cell_modbus_map.md), so a jump such as 1 -> 3 is recorded with
 inferred_skipped = [2]; nothing is invented, the inference is labelled.
 
+Delivery check. The PLC counts a wafer as sorted when the Pro 600 reports its job done; nothing in the program
+checks that the wafer reached the rack. On 2026-12-03 the Pro 600 dropped three wafers back into the carrier
+and the PLC still counted all three. So for each sort (step 8 -> blue rack, step 9 -> black rack) the edge
+watches sensors it already reads and reports one 'delivery' event:
+    delivered       a sensor of the target rack switched on during the sort (the main check)
+    not_confirmed   no target-rack sensor switched on by DELIVERY_GRACE_S after the sort ended
+    cant_verify     every level of the target rack was already occupied, a fault interrupted the sort, or
+                    the PLC was lost (a second wafer for the same rack is checked on the free level)
+Supporting evidence, never a verdict on its own: fell_back, the carrier sensor seeing the wafer again more than
+FALL_BACK_MIN_S after the Pro 600 lifted it (a wafer can catch on the carrier's edge and still be delivered).
+The carrier sensor alone cannot decide it: it also reads 0 once the carrier drives away.
+
 SEMI E10-style state, from what Modbus shows:
     PRODUCTIVE        a cycle is running (step 1-12 or homing 90), no fault
     STANDBY           step 0, no fault
@@ -32,6 +44,9 @@ SCHEMA = 'wafercell.event.v1'
 NEXT_STEPS = {0: (1, 90), 90: (1, 0), 1: (2,), 2: (3, 6), 3: (4,), 4: (5,), 5: (6,), 6: (7,), 7: (8, 9),
               8: (10, 11), 9: (10, 11), 10: (11,), 11: (12,), 12: (1, 0)}
 STATIONS = {'m1pro': 'm1_status', 'pro600': 'p6_status', 'laser': 'laser_status'}
+SORT_TARGETS = {8: ('blue', ('blue_l1', 'blue_l2')), 9: ('black', ('black_l1', 'black_l2'))}
+DELIVERY_GRACE_S = 3.0      # a wafer can slide into the rack ~2 s after the Pro 600 releases it (seen 2026-12-03)
+FALL_BACK_MIN_S = 0.5       # the carrier sensor flickers for ~0.2 s on a clean pick; a fall-back came 1.5 s later
 
 
 def utc_iso_ms(t_ns):
@@ -79,6 +94,7 @@ class Deriver:
         self.cycle_counts0 = (0, 0)
         self.disk = 0
         self.fault_t0 = None
+        self.sort = None                         # the Pro 600 sort being checked (see the delivery check above)
 
     # ---- helpers
     def _event(self, kind, t_ns, hr, co, **data):
@@ -98,15 +114,67 @@ class Deriver:
         self.cycle_counts0 = (hr['pass_count'], hr['reject_count'])
         return self._event('cycle_start', t_ns, hr, self._co, cycle_no=self.cycle_no, partial=partial)
 
+    # ---- delivery check
+    def _sort_begin(self, t_ns, hr, co, step):
+        target, sensors = SORT_TARGETS[step]
+        self.sort = {'t0': t_ns, 'cycle_id': self.cycle_id, 'disk': self.disk, 'target': target, 'sensors': sensors,
+                     'p6_cmd': hr['p6_cmd'], 'verdict': hr['vision'], 'before': {k: co.get(k, 0) for k in sensors},
+                     'picking': False, 'left_t': None, 'back_t': None, 'fell_back_s': 0.0, 'end_t': None}
+
+    def _sort_event(self, t_ns, hr, co, result, reason=None, sensor=None):
+        s, self.sort = self.sort, None
+        if s['back_t'] is not None:
+            s['fell_back_s'] += (t_ns - s['back_t']) / 1e9
+        ev = self._event('delivery', t_ns, hr, co, result=result, reason=reason, target=s['target'],
+                         p6_cmd=s['p6_cmd'], vision_result=s['verdict'], rack_sensor=sensor,
+                         after_s=round((t_ns - s['t0']) / 1e9, 3), sensors_before=s['before'],
+                         fell_back=s['fell_back_s'] > 0, fell_back_s=round(s['fell_back_s'], 1))
+        ev['cycle_id'], ev['disk'] = s['cycle_id'], s['disk']
+        return ev
+
+    def _sort_update(self, t_ns, hr, co, p_co):
+        s = self.sort
+        if hr['fault_code'] and s['end_t'] is None:     # a fault in the next cycle, during the grace time, does not
+            return [self._sort_event(t_ns, hr, co, 'cant_verify',          # hide a missing wafer
+                                     reason=f'fault {hr["fault_code"]} during the sort')]
+        rose = [k for k in s['sensors'] if co.get(k) == 1 and p_co.get(k) == 0]
+        if rose:
+            return [self._sort_event(t_ns, hr, co, 'delivered', sensor=rose[0])]
+        # evidence: the wafer seen in the carrier again after the Pro 600 lifted it
+        carrier = co.get('disk_in_carrier')
+        if co.get('vac_on') == 1 and hr['step'] in (8, 9):
+            s['picking'] = True
+        if s['picking'] and hr['step'] in (8, 9):
+            if carrier == 0 and p_co.get('disk_in_carrier') == 1 and s['left_t'] is None:
+                s['left_t'] = t_ns
+            elif carrier == 1 and p_co.get('disk_in_carrier') == 0 and s['left_t'] is not None \
+                    and (t_ns - s['left_t']) / 1e9 >= FALL_BACK_MIN_S and s['back_t'] is None:
+                s['back_t'] = t_ns
+        if s['back_t'] is not None and carrier == 0:
+            s['fell_back_s'] += (t_ns - s['back_t']) / 1e9
+            s['back_t'] = None
+        if s['end_t'] is None and hr['step'] in (0, 1):
+            s['end_t'] = t_ns
+        if s['end_t'] is not None and (t_ns - s['end_t']) / 1e9 >= DELIVERY_GRACE_S:
+            if all(v == 1 for v in s['before'].values()):   # every level occupied: a new wafer cannot show
+                return [self._sort_event(t_ns, hr, co, 'cant_verify', reason='every level of the target rack was '
+                                                                             'already occupied')]
+            return [self._sort_event(t_ns, hr, co, 'not_confirmed',
+                                     reason='no target-rack sensor switched on')]
+        return []
+
     # ---- the public API
     def source_lost(self, t_ns, error):
         if self.online is False:
             return []
         self.online = False
         hr, co = self.prev if self.prev else (None, None)
+        out = []
+        if self.sort:
+            out.append(self._sort_event(t_ns, hr, co, 'cant_verify', reason='PLC connection lost during the sort'))
         ev = self._event('source_lost', t_ns, hr, co, error=str(error)[:200])
         ev['e10'] = 'UNKNOWN'
-        return [ev]
+        return out + [ev]
 
     def update(self, t_ns, hr, co):
         """New good snapshot -> list of events (seq not yet assigned)."""
@@ -167,6 +235,14 @@ class Deriver:
                                        wafers=self.disk, passed=None if reset else dp,
                                        rejected=None if reset else dr, counters_reset=reset))
                 self.cycle_id, self.cycle_t0, self.disk = None, None, 0
+
+        # delivery check of the Pro 600 sort
+        if self.sort:
+            out += self._sort_update(t_ns, hr, co, p_co)
+        if a != b and b in SORT_TARGETS and self.cycle_id and not hr['fault_code']:
+            if self.sort:                        # a new sort before the last one was decided
+                out.append(self._sort_event(t_ns, hr, co, 'cant_verify', reason='the next sort began first'))
+            self._sort_begin(t_ns, hr, co, b)
 
         # the camera's verdict (only inside a cycle: a download or a manual write outside one is not an inspection)
         if hr['vision'] != p_hr['vision'] and hr['vision'] in (1, 2, 3) and self.cycle_id:

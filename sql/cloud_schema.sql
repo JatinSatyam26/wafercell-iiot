@@ -339,3 +339,23 @@ JOIN LATERAL (
     SELECT * FROM cell.events i
     WHERE i.kind = 'image' AND i.edge_id = w.edge_id AND i.cycle_id = w.cycle_id AND i.disk = w.disk
     ORDER BY i.seq LIMIT 1) i ON true;
+
+-- Delivery check: one row per Pro 600 sort, decided at the edge (wafercell/derive.py).
+--   delivered      a sensor of the target rack switched on during the sort
+--   not_confirmed  none did: the PLC still counted the wafer as sorted (a silent failure)
+--   cant_verify    the rack already showed a wafer, a fault interrupted the sort, or the PLC was lost
+-- fell_back is evidence only: the carrier sensor saw the wafer again after the Pro 600 lifted it.
+CREATE OR REPLACE VIEW cell.deliveries AS
+SELECT d.edge_id, d.run_id, d.cycle_id, d.disk, d.seq,
+       d.ts_edge                              AS decided_ts,
+       d.data->>'target'                      AS target_rack,
+       d.data->>'result'                      AS result,
+       d.data->>'reason'                      AS reason,
+       d.data->>'rack_sensor'                 AS rack_sensor,
+       (d.data->>'after_s')::numeric          AS after_s,
+       (d.data->>'fell_back')::boolean        AS fell_back,
+       (d.data->>'fell_back_s')::numeric      AS fell_back_s,
+       w.verdict                              AS plc_verdict
+FROM cell.events d
+LEFT JOIN cell.wafers w ON w.edge_id = d.edge_id AND w.cycle_id = d.cycle_id AND w.disk = d.disk
+WHERE d.kind = 'delivery';

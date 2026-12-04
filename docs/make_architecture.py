@@ -88,7 +88,7 @@ def main():
     box(ax, cx, y, 12.75, hb, 'Edge gateway: laptop PC, edge_node.py (Python)',
         [], edge=MAROON)
     feats = [('Aggregation', '~290 values/s -> a few', 'events per wafer'),
-             ('Local analytics', 'cycles, wafers, verdicts,', 'faults, SEMI E10 state'),
+             ('Local analytics', 'cycles, verdicts, deliveries,', 'faults, SEMI E10 state'),
              ('Buffering', 'SQLite outbox, seq per edge,', 'ack only on PUBACK'),
              ('Translation', 'Modbus registers ->', 'JSON over MQTT'),
              ('Security', 'read-only client, schema check,', 'TLS, device key, no inbound')]
@@ -106,7 +106,7 @@ def main():
     box(ax, cx + 3.8, y, 3.55, hb, 'cloud_ingest.py',
         ['receive-only key, consumer group', 'schema + device-id check', 'insert ON CONFLICT (edge_id, seq)'])
     box(ax, cx + 7.6, y, 5.15, hb, 'Neon PostgreSQL (cloud database)',
-        ['cell.events: every event + raw register snapshot', 'views: cycles, wafers, faults, E10 intervals',
+        ['cell.events: every event + raw register snapshot', 'views: cycles, wafers, faults, deliveries, images',
          'cell.kpi(): availability, MTTR, OEE; cell.fault_pareto()'], edge=MAROON)
 
     # ---- 5 application
@@ -116,7 +116,7 @@ def main():
     box(ax, cx + 3.65, y, 4.6, hb, 'Grafana Cloud dashboard',
         ['KPI tiles, E10 + PLC-step timelines', 'cycle durations, faults by code', 'read-only login grafana_ro'], edge=MAROON)
     box(ax, cx + 8.5, y, 4.25, hb, 'AI assistant (MCP server)',
-        ['"why did cycle 7 fault?" -> cited rows', '8 read-only tools, login mcp_ro', 'no tool can write or actuate'],
+        ['"why did cycle 7 fault?" -> cited rows', '11 read-only tools, login mcp_ro', 'no tool can write or actuate'],
         edge=MAROON)
 
     # ---- data flow (up through the layers)
