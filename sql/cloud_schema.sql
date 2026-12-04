@@ -162,9 +162,12 @@ FROM at_start a
 WHERE NOT EXISTS (SELECT 1 FROM raised f
                   WHERE f.c_seq IS NULL AND f.edge_id = a.edge_id AND f.next_run = a.run_id AND f.code = a.code);
 
--- Each event's e10 state holds until the edge's next event. The newest event holds until now if the edge
--- is online (retained status), else until its last heartbeat. Across an edge restart (new run_id) no claim
--- is made for the gap.
+-- Each event's e10 state holds until the edge's next event in time (ts_edge; equal times in seq order). Not seq
+-- order: an 'image' event is stamped with its capture time, just before the inspection sent ahead of it, and events
+-- derived afterwards from a raw log (e.g. backfilled 'delivery' events) get a high seq but the time they describe.
+-- In seq order those made overlapping and negative intervals. The newest event holds until now if the edge is
+-- online (retained status), else until its last heartbeat. Across an edge restart (new run_id) no claim is made
+-- for the gap.
 CREATE OR REPLACE VIEW cell.e10_intervals AS
 SELECT x.edge_id, x.run_id, x.seq, x.e10, x.ts_edge AS start_ts,
        CASE WHEN x.next_ts IS NULL AND st.online THEN clock_timestamp()
@@ -175,7 +178,7 @@ FROM (SELECT e.edge_id, e.run_id, e.seq, e.e10, e.ts_edge,
              lead(e.ts_edge) OVER w AS next_ts,
              lead(e.run_id)  OVER w AS next_run
       FROM cell.events e
-      WINDOW w AS (PARTITION BY e.edge_id ORDER BY e.seq)) x
+      WINDOW w AS (PARTITION BY e.edge_id ORDER BY e.ts_edge, e.seq)) x
 LEFT JOIN cell.edge_status st ON st.edge_id = x.edge_id;
 
 CREATE OR REPLACE VIEW cell.ingest_status AS

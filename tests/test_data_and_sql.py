@@ -184,3 +184,25 @@ def test_dec3_views_on_real_data(pg, bench3_events, bench3_dec3_events):
                            run).fetchall()) == {'delivered': 14, 'not_confirmed': 3}
     assert pg.execute('SELECT count(*), count(*) FILTER (WHERE agree), count(*) FILTER (WHERE needs_review) '
                       'FROM cell.wafer_images WHERE run_id = %s', run).fetchone() == (20, 17, 3)
+
+
+def test_e10_intervals_follow_time_not_seq(pg, bench3_events, bench3_dec3_events):
+    """On 2026-12-03 seq order is not time order: each 'image' event carries its capture time, just before the
+    inspection sent ahead of it, and the 17 'delivery' events (seq 499-515) were derived after the session and carry
+    the times they describe. The E10 intervals must still tile time: none negative, none overlapping, and those events
+    must not add time to any state (they only split an interval)."""
+    load(pg, bench3_events)
+    load(pg, bench3_dec3_events)
+    assert pg.execute('SELECT count(*) FILTER (WHERE end_ts < start_ts), count(*) FILTER (WHERE end_ts > nxt) '
+                      'FROM (SELECT *, lead(start_ts) OVER (PARTITION BY edge_id ORDER BY start_ts, seq) AS nxt '
+                      '      FROM cell.e10_intervals) i').fetchone() == (0, 0)
+    for run_id, total, span in pg.execute(
+            'SELECT run_id, sum(EXTRACT(EPOCH FROM end_ts - start_ts)), EXTRACT(EPOCH FROM max(end_ts) - min(start_ts)) '
+            'FROM cell.e10_intervals GROUP BY run_id').fetchall():
+        assert float(total) == pytest.approx(float(span), abs=1e-3), run_id
+    t = (datetime(2026, 12, 3, tzinfo=timezone.utc), datetime(2026, 12, 4, 12, tzinfo=timezone.utc))
+    sql = 'SELECT productive_s, standby_s, down_s, unknown_s FROM cell.kpi(%s, %s)'
+    with_all = [float(x) for x in pg.execute(sql, t).fetchone()]
+    assert with_all[0] == 1043.2 and with_all[2] == 972.7        # Neon, still in seq order, said 20,049 s productive
+    pg.execute("DELETE FROM cell.events WHERE kind IN ('delivery', 'image')")
+    assert [float(x) for x in pg.execute(sql, t).fetchone()] == with_all
