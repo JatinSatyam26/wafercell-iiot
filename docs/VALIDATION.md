@@ -71,4 +71,4 @@ Without `TEST_DATABASE_URL` the SQL tests are skipped, and the rest still run. T
 - **The colour-check threshold fix.** V ≥ 170 is a recommendation, chosen on the same 20 frames it is scored on. It is
   not applied: the cell's vision code is not part of this project.
 - **Wafers lost in the Pareto.** This is downtime divided by the ideal time per wafer: an estimate, not a count.
-- **Not tested here:** live broker or Azure outages longer than the tests in the README, high availability, long-term drift, and any write path to the cell. There is no write path, by design.
+- **Not tested here:** live broker or Azure outages longer than the tests in [SECURITY.md](SECURITY.md#earlier-tests), high availability, long-term drift, and any write path to the cell. There is no write path, by design.
